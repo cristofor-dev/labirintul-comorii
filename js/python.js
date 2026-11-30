@@ -9,9 +9,8 @@
     repeatUntil: 'Repetă până la comoară', talk: 'Vorbește', fix: 'Repară'
   };
   var VAGUE = { vSquare: 'un pătrat', vRoof: 'un acoperiș', vDoor: 'o ușă', vHouse: 'o casă cu ușă și soare', vOwl: 'o bufniță' };
-  var COND_LABELS = { up: 'sus', right: 'la dreapta', down: 'jos', left: 'la stânga' };
-  // pătrățelul verificat de fiecare condiție
-  var COND_CELL = { up: 'x, y - 1', right: 'x + 1, y', down: 'x, y + 1', left: 'x - 1, y' };
+  // Misiunea 4: pașii trec prin pas(dx, dy), care pune obiectele în rucsac
+  var STEP = { right: '1, 0', left: '-1, 0', down: '0, 1', up: '0, -1' };
   var DIRS = [
     { v: '0, -1', name: 'în sus' }, { v: '1, 0', name: 'spre dreapta' },
     { v: '0, 1', name: 'în jos' }, { v: '-1, 0', name: 'spre stânga' }
@@ -34,13 +33,42 @@
     else add(out, depth, [T(v + ' = ' + expr)], id);
   }
 
-  function body(list, depth, loopDepth, out) {
+  function body(list, depth, loopDepth, out, bag) {
     if (!list.length) { add(out, depth, [K('pass'), T('  '), C('aici nu e încă nimic')]); return; }
-    list.forEach(function (node) { stmt(node, depth, loopDepth, out); });
+    list.forEach(function (node) { stmt(node, depth, loopDepth, out, bag); });
   }
 
-  function stmt(node, depth, loopDepth, out) {
+  function S(s) { return ['str', '"' + s + '"']; }
+
+  // „Dacă ai 🔑” → if "cheie" in rucsac:  (Engine.parseCond)
+  function condParts(cond) {
+    var p = Engine.parseCond(cond);
+    if (!p) return [K('False')];
+    var parts = [];
+    p.items.forEach(function (x, i) {
+      var name = Engine.ITEM_INFO[x.item].py;
+      if (i) parts.push(T(' '), K('and'), T(' '));
+      if (x.n > 1) parts.push(T('rucsac.count('), S(name), T(') ' + (p.op === 'not' ? '<' : '>=') + ' '), N(x.n));
+      else parts.push(S(name), T(' '), K(p.op === 'not' ? 'not in' : 'in'), T(' rucsac'));
+    });
+    return parts;
+  }
+
+  function condText(cond) {
+    var p = Engine.parseCond(cond);
+    if (!p) return 'alege ce cauți în rucsac';
+    return (p.op === 'not' ? 'nu ai ' : 'ai ') + p.items.map(function (x) {
+      return (x.n > 1 ? x.n + ' ' : '') + Engine.ITEM_INFO[x.item].icon;
+    }).join(' și ');
+  }
+
+  function stmt(node, depth, loopDepth, out, bag) {
     var id = node.id;
+    if (bag && STEP[node.type]) {
+      add(out, depth, [C(LABELS[node.type])], id);
+      add(out, depth, [T('pas(' + STEP[node.type] + ')')], id);
+      return;
+    }
     switch (node.type) {
       case 'right': add(out, depth, [C(LABELS.right)], id); assign(out, depth, 'x', 'x + 1', id); break;
       case 'left': add(out, depth, [C(LABELS.left)], id); assign(out, depth, 'x', 'x - 1', id); break;
@@ -65,12 +93,12 @@
         var v = LOOP_VARS[loopDepth] || 'x' + loopDepth;
         add(out, depth, [C('Repetă ' + node.n + ' ori')], id);
         add(out, depth, [K('for'), T(' ' + v + ' '), K('in'), T(' '), K('range'), T('('), N(node.n), T('):')], id);
-        body(node.body, depth + 1, loopDepth + 1, out);
+        body(node.body, depth + 1, loopDepth + 1, out, bag);
         break;
       case 'repeatUntil':
         add(out, depth, [C(LABELS.repeatUntil)], id);
         add(out, depth, [K('while'), T(' (x, y) != comoara:')], id);
-        body(node.body, depth + 1, loopDepth, out);
+        body(node.body, depth + 1, loopDepth, out, bag);
         break;
       case 'vSquare': case 'vRoof': case 'vDoor': case 'vHouse': case 'vOwl':
         add(out, depth, [C(VAGUE[node.type] + ': robotul nu știe ce înseamnă!')], id);
@@ -78,12 +106,12 @@
         break;
       case 'if':
       case 'ifElse':
-        add(out, depth, [C('Dacă e drum ' + COND_LABELS[node.cond])], id);
-        add(out, depth, [K('if'), T(' e_drum(' + COND_CELL[node.cond] + '):')], id);
-        body(node.body, depth + 1, loopDepth, out);
+        add(out, depth, [C('Dacă ' + condText(node.cond))], id);
+        add(out, depth, [K('if'), T(' ')].concat(condParts(node.cond), [T(':')]), id);
+        body(node.body, depth + 1, loopDepth, out, bag);
         if (node.type === 'ifElse') {
           add(out, depth, [K('else'), T(':')], id);
-          body(node.else, depth + 1, loopDepth, out);
+          body(node.else, depth + 1, loopDepth, out, bag);
         }
         break;
     }
@@ -110,39 +138,56 @@
         add(out, 0, [T('dx, dy = ' + d.v + '  '), C('privește ' + d.name)]);
       }
       if (used.repeatUntil) add(out, 0, [T('comoara = ('), N(t.c), T(', '), N(t.r), T(')')]);
-      if (used.if || used.ifElse) {
-        add(out, 0, [T('harta = [')]);
-        ctx.grid.forEach(function (row) { add(out, 1, [['str', '"' + row + '"'], T(',')]); });
-        add(out, 0, [T(']')]);
-        add(out, 0, []);
-        add(out, 0, [C('drum = nu e zid, bolovan, lavă, apă, poartă, comoară falsă, paznic sau pod rupt')]);
-        // după „Vorbește” și „Repară”, căsuța de alături devine drum și în cod
-        var clears = used.talk || used.fix;
-        if (clears) add(out, 0, [T('liber = set()')]);
-        add(out, 0, [K('def'), T(' e_drum(x, y):')]);
-        add(out, 1, [K('return'), T(clears ? ' (x, y) in liber or harta[y][x] ' : ' harta[y][x] '), K('not in'), T(' '), ['str', '"#PLAFUGR"']]);
-      }
-      var look = used.if || used.ifElse;
-      if (used.talk) actionDef(out, 'vorbeste', 'G', 'paznicul de alături se dă la o parte', look);
-      if (used.fix) actionDef(out, 'repara', 'R', 'podul rupt de alături devine drum', look);
+      // rucsacul detectivului (Misiunea 4): obiectele de pe hartă și de sub căsuțele „?”
+      var letters = (ctx.grid || []).join('') + ((ctx.variants || []).join(''));
+      var found = {};
+      letters.split('').forEach(function (ch) { if (Engine.ITEMS[ch]) found[ch] = Engine.ITEMS[ch]; });
+      var bag = used.if || used.ifElse || Object.keys(found).length > 0 || /[XHYZJ%d1-6]/.test((ctx.grid || []).join(''));
+      if (bag) bagDefs(out, ctx.grid, found);
+      if (used.talk) actionDef(out, 'vorbeste', bag ? 'paznicul te lasă să treci (dacă ai insigna)' : 'paznicul de alături se dă la o parte');
+      if (used.fix) actionDef(out, 'repara', bag ? 'cu ciocanul, podul rupt de alături devine drum' : 'podul rupt de alături devine drum');
       add(out, 0, []);
     }
     if (!program.length) {
       add(out, 0, [C('Programul tău e gol: adaugă comenzi!')]);
       return out;
     }
-    program.forEach(function (node) { stmt(node, 0, 0, out); });
+    program.forEach(function (node) { stmt(node, 0, 0, out, bag); });
     return out;
   }
 
-  function actionDef(out, name, ch, note, look) {
+  function bagDefs(out, grid, found) {
+    add(out, 0, [T('rucsac = []')]);
+    add(out, 0, [T('teren = [')]);
+    grid.forEach(function (row) { add(out, 1, [S(row), T(',')]); });
+    add(out, 0, [T(']')]);
+    var keys = Object.keys(found);
+    add(out, 0, [T('obiecte = {' + (keys.length ? '' : '}'))]);
+    keys.forEach(function (ch) { add(out, 1, [S(ch), T(': '), S(Engine.ITEM_INFO[found[ch]].py), T(',')]); });
+    if (keys.length) add(out, 0, [T('}')]);
+    add(out, 0, [T('luate = set()')]);
+    add(out, 0, []);
+    add(out, 0, [C('un pas; ce găsești acolo intră singur în rucsac')]);
+    add(out, 0, [K('def'), T(' pas(dx, dy):')]);
+    add(out, 1, [K('global'), T(' x, y')]);
+    add(out, 1, [T('x = x + dx')]);
+    add(out, 1, [T('y = y + dy')]);
+    add(out, 1, [T('ce = teren[y][x]')]);
+    add(out, 1, [K('if'), T(' ce '), K('in'), T(' obiecte '), K('and'), T(' (x, y) '), K('not in'), T(' luate:')]);
+    add(out, 2, [T('luate.add((x, y))')]);
+    add(out, 2, [T('rucsac.append(obiecte[ce])')]);
+    if (grid.join('').indexOf('J') >= 0) {
+      add(out, 1, [K('if'), T(' ce == '), S('J'), T(' '), K('and'), T(' '), S('ghinda'), T(' '), K('in'), T(' rucsac:  '), C('veverița face schimb')]);
+      add(out, 2, [T('rucsac.remove('), S('ghinda'), T(')')]);
+      add(out, 2, [T('rucsac.append('), S('harta'), T(')')]);
+    }
+  }
+
+  function actionDef(out, name, note) {
     add(out, 0, []);
     add(out, 0, [K('def'), T(' ' + name + '():')]);
     add(out, 1, [C(note)]);
-    if (!look) { add(out, 1, [K('pass')]); return; }
-    add(out, 1, [K('for'), T(' vx, vy '), K('in'), T(' [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]:')]);
-    add(out, 2, [K('if'), T(' harta[vy][vx] == '), ['str', '"' + ch + '"'], T(':')]);
-    add(out, 3, [T('liber.add((vx, vy))')]);
+    add(out, 1, [K('pass')]);
   }
 
   function repeat(s, n) { var r = ''; for (var i = 0; i < n; i++) r += s; return r; }

@@ -25,14 +25,36 @@
   //   'G' paznic (blochează drumul până îi vorbești cu blocul „Vorbește”, de pe un pătrățel alăturat),
   //   'R' pod rupt (cazi dacă pășești pe el, până îl repari cu blocul „Repară”, de pe un pătrățel alăturat),
   //   '?' căsuță ascunsă: fiecare variantă a hărții are alt conținut acolo (vezi fillGrid).
+  // Rucsacul detectivului (Misiunea 4): literele mici din ITEMS sunt obiecte, luate singure când eroul calcă
+  // pe ele. Pătrățelele din REQ cer ceva din rucsac ca să treci (altfel te lovești de ele):
+  //   'X' ușă (🔑), 'H' ușa arhivei (🔑 și 🔦), '1' ușă roșie, '2' ușă albastră, '3' poarta grădinii (3 📜),
+  //   'd' pivniță întunecată (🔦), '%' scurtătură prin tufișuri (🗺️), 'Z' martorul miop (🔍),
+  //   'J' veverița negustor (dacă ai 🌰, ți-o ia și îți dă 🗺️; treci pe la ea oricum), '4' '5' '6' suspecții (Cioara 🪶, Pisica 🧶, Veverița 🌰).
+  //   'Y' paznicul porții: îl treci cu „Vorbește”, dar te ascultă doar dacă ai insigna 🪪.
+  //   „Repară” are nevoie de ciocan 🔨.
   // Desen (Misiunea 1, fără comoară): 'D' linia modelului, 'E' linia de a doua culoare, 'Q' găleată de
   // vopsea (după ea creionul desenează cu a doua culoare). Eroul desenează pe unde trece, iar desenul e
   // gata când a trecut pe toate pătrățelele modelului, cu culoarea bună. La desenul dictat
   // (map.dictation = true), modelul e ascuns: robotul desenează oriunde, iar la final se compară (judge).
-  var BLOCKED = { '#': 1, P: 1, G: 1 };
+  var BLOCKED = { '#': 1, P: 1, G: 1, Y: 1 };
   var HAZARDS = { L: 'lava', A: 'water', F: 'mimic', R: 'broken' };
   var PUSH = { '^': 0, '>': 1, v: 2, '<': 3 };
-  var KEEP = { '#': 1, T: 1, P: 1, L: 1, A: 1, B: 1, D: 1, E: 1, Q: 1, K: 1, U: 1, M: 1, O: 1, I: 1, C: 1, F: 1, N: 1, W: 1, G: 1, R: 1, '>': 1, '<': 1, '^': 1, v: 1 };
+  // Obiectele din rucsac: litera de pe hartă → numele obiectului.
+  var ITEMS = { k: 'key', l: 'lamp', b: 'badge', h: 'hammer', r: 'red', u: 'blue', g: 'lens', c: 'acorn', n: 'note', f: 'feather', y: 'yarn' };
+  // icon = emoji; py = numele din Python; ro = cum îl numim în mesaje
+  var ITEM_INFO = {
+    key: { icon: '🔑', py: 'cheie', ro: 'cheia' }, lamp: { icon: '🔦', py: 'lanterna', ro: 'lanterna' },
+    badge: { icon: '🪪', py: 'insigna', ro: 'insigna' }, hammer: { icon: '🔨', py: 'ciocan', ro: 'ciocanul' },
+    red: { icon: '🔴', py: 'cheie rosie', ro: 'cheia roșie' }, blue: { icon: '🔵', py: 'cheie albastra', ro: 'cheia albastră' },
+    lens: { icon: '🔍', py: 'lupa', ro: 'lupa' }, acorn: { icon: '🌰', py: 'ghinda', ro: 'ghinda' },
+    map: { icon: '🗺️', py: 'harta', ro: 'harta' }, note: { icon: '📜', py: 'bilet', ro: 'biletul' },
+    feather: { icon: '🪶', py: 'pana', ro: 'pana' }, yarn: { icon: '🧶', py: 'ghem', ro: 'ghemul' }
+  };
+  var REQ = { X: 'has:key', H: 'and:key+lamp', '1': 'has:red', '2': 'has:blue', '3': 'has:note3', d: 'has:lamp',
+    '%': 'has:map', Z: 'has:lens', '4': 'has:feather', '5': 'has:yarn', '6': 'has:acorn' };
+  var OPENS = { X: 1, H: 1, '1': 1, '2': 1, '3': 1, '%': 1 }; // uși care rămân deschise după ce treci
+  var MEETS = { Z: 1, J: 1, '4': 1, '5': 1, '6': 1 }; // personaje la care calci (ca martorii 'N')
+  var KEEP = { Y: 1, X: 1, H: 1, '1': 1, '2': 1, '3': 1, d: 1, '%': 1, Z: 1, J: 1, '4': 1, '5': 1, '6': 1, '#': 1, T: 1, P: 1, L: 1, A: 1, B: 1, D: 1, E: 1, Q: 1, K: 1, U: 1, M: 1, O: 1, I: 1, C: 1, F: 1, N: 1, W: 1, G: 1, R: 1, '>': 1, '<': 1, '^': 1, v: 1 };
   var INK = { D: 1, E: 2 }; // culoarea cerută de fiecare linie a modelului
 
   // Harta unei variante: fiecare '?' primește, în ordinea citirii, câte un caracter din „variant”.
@@ -57,7 +79,7 @@
         if (INK[ch]) ink++;
         if (ch === 'M') coins++;
         if (ch === 'O') portals.push({ r: r, c: c });
-        return KEEP[ch] ? ch : '.';
+        return KEEP[ch] || ITEMS[ch] ? ch : '.';
       });
     });
     // la desen, startul face parte din model: eroul pune creionul pe hârtie acolo
@@ -89,19 +111,33 @@
 
   function newState(map, dir) {
     var st = { map: map, r: map.start.r, c: map.start.c, dir: dir || 0, won: false, failed: null, steps: 0,
-      keys: 0, used: {}, crumbled: {}, coinsLeft: map.coins || 0, color: 1 };
+      keys: 0, used: {}, crumbled: {}, coinsLeft: map.coins || 0, color: 1, bag: [] };
     if (map.drawing) { st.drawn = {}; st.drawn[st.r + ',' + st.c] = 1; st.drawnCount = 1; }
     return st;
   }
 
-  // „Dacă e drum ⬆/➡/⬇/⬅”: condițiile privesc în cele 4 direcții ale hărții (eroul nu se rotește).
-  // Drum = un pătrățel pe care poți călca fără să pățești ceva: nu zid, bolovan, lavă, apă, pod prăbușit
-  // comoară falsă, paznic sau pod rupt; poarta e drum doar dacă ai cheia.
-  function pathAhead(st, cond) {
-    var d = ABS_DIR[cond] !== undefined ? ABS_DIR[cond] : st.dir;
-    var r = st.r + DR[d], c = st.c + DC[d], ch = cellAt(st, r, c);
-    if (ch === 'U') return st.keys > 0;
-    return !BLOCKED[ch] && !HAZARDS[ch] && ch !== 'hole';
+  // Condițiile blocului „Dacă”: 'has:key' (ai 🔑), 'not:hammer' (nu ai 🔨), 'and:key+lamp' (ai 🔑 și 🔦).
+  // Un număr după nume cere atâtea bucăți: 'has:note3' = ai 3 📜.
+  function parseCond(cond) {
+    var m = /^(has|not|and):(.+)$/.exec(cond || '');
+    if (!m) return null;
+    var items = m[2].split('+').map(function (part) {
+      var p = /^([a-z]+?)(\d*)$/.exec(part);
+      return p && ITEM_INFO[p[1]] ? { item: p[1], n: p[2] ? +p[2] : 1 } : null;
+    });
+    if (items.some(function (x) { return !x; })) return null;
+    return { op: m[1], items: items };
+  }
+
+  function countItem(st, item) {
+    return (st.bag || []).filter(function (x) { return x === item; }).length;
+  }
+
+  function testCond(st, cond) {
+    var p = parseCond(cond);
+    if (!p) return false;
+    var all = p.items.every(function (x) { return countItem(st, x.item) >= x.n; });
+    return p.op === 'not' ? !all : all;
   }
 
   function tick(st) {
@@ -121,7 +157,7 @@
       var fr = st.r, fc = st.c;
       var nr = fr + DR[d], nc = fc + DC[d], k = nr + ',' + nc;
       var ch = cellAt(st, nr, nc);
-      if (BLOCKED[ch] || (ch === 'U' && !st.keys)) {
+      if (BLOCKED[ch] || (ch === 'U' && !st.keys) || (REQ[ch] && !testCond(st, REQ[ch]))) {
         if (forced) return; // alunecarea / împingerea se oprește la obstacol
         st.failed = 'bump';
         st.bumped = ch; // '#' zid, 'P' bolovan, 'U' poartă încuiată, 'G' paznic
@@ -165,6 +201,17 @@
         }
       }
       if (ch === 'K') { st.keys++; st.used[k] = 1; ev.key = true; }
+      if (ITEMS[ch]) { st.bag.push(ITEMS[ch]); st.used[k] = 1; ev.item = ITEMS[ch]; } // intră singur în rucsac
+      if (OPENS[ch]) { st.used[k] = 1; ev.door = ch; }
+      if (MEETS[ch]) {
+        st.used[k] = 1;
+        ev.meet = true;
+        if (ch === 'J' && countItem(st, 'acorn')) { // veverița ia ghinda și dă harta
+          st.bag.splice(st.bag.indexOf('acorn'), 1);
+          st.bag.push('map');
+          ev.trade = { give: 'acorn', get: 'map' };
+        }
+      }
       if (ch === 'N' || ch === 'W') { // darul martorului se dă aici, ca rularea să meargă și fără ferestre
         st.used[k] = 1;
         ev.meet = true;
@@ -196,8 +243,15 @@
   // Fără țintă sunt o greșeală: altfel copilul le-ar putea pune peste tot, fără să se uite în jur.
   function* act(st, node, target) {
     for (var d = 0; d < 4; d++) {
-      var r = st.r + DR[d], c = st.c + DC[d];
-      if (cellAt(st, r, c) === target) {
+      var r = st.r + DR[d], c = st.c + DC[d], ch = cellAt(st, r, c);
+      if (ch === target || (target === 'G' && ch === 'Y')) {
+        var need = ch === 'Y' ? 'badge' : ch === 'R' ? 'hammer' : null;
+        if (need && countItem(st, need) < 1) { // paznicul vrea insigna, podul vrea ciocanul
+          st.failed = 'noTool';
+          st.noTool = need;
+          yield { id: node.id, kind: 'noTool', what: node.type, need: need, r: r, c: c };
+          return;
+        }
         st.used[r + ',' + c] = 1;
         yield { id: node.id, kind: node.type, r: r, c: c };
         return;
@@ -265,11 +319,12 @@
         }
         break;
       case 'if':
-        yield { id: node.id, kind: 'check', result: pathAhead(st, node.cond) };
-        if (pathAhead(st, node.cond)) yield* runList(node.body, st);
+        var yes = testCond(st, node.cond);
+        yield { id: node.id, kind: 'check', result: yes };
+        if (yes) yield* runList(node.body, st);
         break;
       case 'ifElse':
-        var ok = pathAhead(st, node.cond);
+        var ok = testCond(st, node.cond);
         yield { id: node.id, kind: 'check', result: ok };
         yield* runList(ok ? node.body : node.else, st);
         break;
@@ -306,13 +361,13 @@
     var node = { id: newId(), type: type };
     if (type === 'repeat') { node.n = 3; node.body = []; }
     if (type === 'repeatUntil') node.body = [];
-    if (type === 'if') { node.cond = 'right'; node.body = []; }
-    if (type === 'ifElse') { node.cond = 'right'; node.body = []; node.else = []; }
+    if (type === 'if') { node.cond = ''; node.body = []; }
+    if (type === 'ifElse') { node.cond = ''; node.body = []; node.else = []; }
     return node;
   }
 
   // Format compact folosit pentru soluțiile de referință din levels.js:
-  // ['forward'], ['repeat', 3, [...]], ['repeatUntil', [...]], ['if', 'down', [...]], ['ifElse', 'right', [...], [...]]
+  // ['forward'], ['repeat', 3, [...]], ['repeatUntil', [...]], ['if', 'has:key', [...]], ['ifElse', 'not:hammer', [...], [...]]
   function fromCompact(list) {
     return list.map(function (item) {
       var node = makeNode(item[0]);
@@ -348,12 +403,12 @@
     while (!gen.next().done) { /* consumă pașii */ }
     if (map.dictation && !st.failed) judge(st);
     return { won: st.won, extra: !!st.extra, vague: st.vague || null, coinsLeft: st.coinsLeft,
-      missing: st.missing ? st.missing.length : 0, extraCells: st.extraCells ? st.extraCells.length : 0, failed: st.failed || (st.won ? null : 'ended'), hazard: st.hazard || null, bumped: st.bumped || null, noTarget: st.noTarget || null, r: st.r, c: st.c, steps: st.steps };
+      missing: st.missing ? st.missing.length : 0, extraCells: st.extraCells ? st.extraCells.length : 0, failed: st.failed || (st.won ? null : 'ended'), hazard: st.hazard || null, bumped: st.bumped || null, noTarget: st.noTarget || null, noTool: st.noTool || null, bag: st.bag.slice(), r: st.r, c: st.c, steps: st.steps };
   }
 
   var api = {
     DR: DR, DC: DC, CONTAINERS: CONTAINERS, VAGUE: VAGUE, STEP_LIMIT: STEP_LIMIT, judge: judge,
-    pathAhead: pathAhead, parseGrid: parseGrid, fillGrid: fillGrid, isOpen: isOpen, cellAt: cellAt, INK: INK, hazardAt: hazardAt, newState: newState, run: runList,
+    ITEMS: ITEMS, ITEM_INFO: ITEM_INFO, REQ: REQ, parseCond: parseCond, testCond: testCond, countItem: countItem, parseGrid: parseGrid, fillGrid: fillGrid, isOpen: isOpen, cellAt: cellAt, INK: INK, hazardAt: hazardAt, newState: newState, run: runList,
     countBlocks: countBlocks, usedTypes: usedTypes, makeNode: makeNode,
     fromCompact: fromCompact, runToEnd: runToEnd
   };

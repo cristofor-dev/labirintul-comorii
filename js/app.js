@@ -624,6 +624,8 @@
     var saved = profile.drafts[level.id] || (profile.progress[level.id] || {}).program || [];
     // programele salvate cu blocuri care nu mai sunt în nivel (de ex. rotirile scoase) nu se mai încarcă
     if (Object.keys(Engine.usedTypes(saved)).some(function (t) { return level.blocks.indexOf(t) < 0; })) saved = [];
+    // la fel și cele cu întrebări „Dacă” vechi (de ex. „Dacă e drum”), care nu mai sunt în nivel
+    if (badConds(saved, level.conds || [])) saved = [];
     // desenul dictat cu runda 1: întâi o singură instrucțiune vagă (până când nivelul e terminat o dată)
     var round = level.round1 && !profile.progress[level.id] && !preview ? 1 : 2;
     game = { level: level, mapIndex: 0, map: null, editor: null, run: null, round: round, solved: {}, lastVariant: null, forceVariant: null };
@@ -639,6 +641,13 @@
     makeEditor(round === 1 ? [level.round1] : level.blocks, round === 1 ? 1 : level.maxBlocks, round === 1 ? [] : saved);
     show('screen-game'); // întâi afișăm ecranul, ca tabla să-și poată măsura lățimea
     loadMap(0);
+  }
+
+  function badConds(list, conds) {
+    return (list || []).some(function (n) {
+      if ((n.type === 'if' || n.type === 'ifElse') && conds.indexOf(n.cond) < 0) return true;
+      return badConds(n.body, conds) || badConds(n.else, conds);
+    });
   }
 
   function levelHint() {
@@ -657,6 +666,7 @@
       palette: $('palette'),
       blocks: blocks,
       maxBlocks: maxBlocks,
+      conds: level.conds || [],
       program: clone(program),
       onChange: function (prog) {
         if (game.round !== 1) {
@@ -696,7 +706,8 @@
   // harta curentă: de unde pornește personajul, încotro privește, unde e comoara
   function pythonContext() {
     if (!game || !game.map) return null;
-    return { map: game.map, grid: game.level.maps[game.mapIndex].grid, dir: game.dir, blocks: game.level.blocks };
+    var m = game.level.maps[game.mapIndex];
+    return { map: game.map, grid: m.grid, variants: m.variants, dir: game.dir, blocks: game.level.blocks };
   }
 
   function renderPython(prog) {
@@ -865,6 +876,8 @@
   var CELL_CLASS = { P: ' rock', L: ' lava', A: ' water', B: ' bridge', D: ' ink', E: ' ink ink2', Q: ' pot',
     K: ' key', U: ' gate', M: ' coin', O: ' portal', I: ' ice', C: ' crumbly', F: ' treasure fake',
     N: ' npc', W: ' npc', G: ' npc guard', R: ' broken',
+    Y: ' npc guard', Z: ' npc', J: ' npc', '4': ' npc', '5': ' npc', '6': ' npc',
+    X: ' door', H: ' door archive', '1': ' door red', '2': ' door blue', '3': ' door notes', d: ' dark', '%': ' bushes',
     '>': ' push', '<': ' push', '^': ' push', v: ' push' };
   // ce se vede pe pătrățelele cu surprize
   var TILE_HTML = {
@@ -872,8 +885,15 @@
     Q: '<span class="tile">🪣</span>', U: '<span class="tile">🔒</span>', R: '<span class="tile">🕳️</span>',
     F: '<img src="assets/comoara.svg" alt="Comoara?"><span class="eyes">👀</span>',
     '>': '<span class="tile arrow" style="--rot:0deg">➜</span>', v: '<span class="tile arrow" style="--rot:90deg">➜</span>',
-    '<': '<span class="tile arrow" style="--rot:180deg">➜</span>', '^': '<span class="tile arrow" style="--rot:-90deg">➜</span>'
+    '<': '<span class="tile arrow" style="--rot:180deg">➜</span>', '^': '<span class="tile arrow" style="--rot:-90deg">➜</span>',
+    X: '<span class="tile">🚪</span>', H: '<span class="tile">🗄️</span>', '1': '<span class="tile">🚪</span>',
+    '2': '<span class="tile">🚪</span>', '3': '<span class="tile">🏡</span>', '%': '<span class="tile">🌿</span>'
   };
+  // obiectele pe care detectivul le pune în rucsac (Misiunea 4)
+  Object.keys(Engine.ITEMS).forEach(function (ch) {
+    CELL_CLASS[ch] = ' item';
+    TILE_HTML[ch] = '<span class="tile">' + Engine.ITEM_INFO[Engine.ITEMS[ch]].icon + '</span>';
+  });
 
   function renderBoard() {
     var map = game.map;
@@ -984,6 +1004,34 @@
     placeHero(game.map.start.r, game.map.start.c, game.dir, true);
     markTrail(game.map.start.r, game.map.start.c);
     fogBoard();
+    renderBackpack([]); // rucsacul se golește la fiecare rulare
+  }
+
+  // ---------- Rucsacul detectivului (Misiunea 4) ----------
+  function hasBackpack() {
+    return !!(game && game.level.conds && game.level.conds.length);
+  }
+
+  function renderBackpack(bag, fresh) {
+    var el = $('backpack');
+    if (!el) return;
+    el.hidden = !hasBackpack();
+    if (el.hidden) return;
+    var html = '<span class="bp-title"><span aria-hidden="true">🎒</span> Rucsac</span><span class="bp-items">';
+    if (!bag.length) html += '<span class="bp-empty">gol</span>';
+    bag.forEach(function (it, i) {
+      var info = Engine.ITEM_INFO[it] || { icon: '❔', ro: it };
+      html += '<span class="bp-item' + (fresh && i === bag.length - 1 ? ' pop' : '') + '" title="' + info.ro + '">' + info.icon + '</span>';
+    });
+    el.innerHTML = html + '</span>';
+  }
+
+  function shakeBackpack() {
+    var el = $('backpack');
+    if (!el || el.hidden) return;
+    el.classList.remove('shake');
+    void el.offsetWidth;
+    el.classList.add('shake');
   }
 
   function markTrail(r, c, color) {
@@ -1053,6 +1101,7 @@
       placeHero(st.r, st.c, st.dir);
       markTrail(st.r, st.c, st.color);
       tileEffects(ev);
+      if (ev.item || ev.trade) renderBackpack(st.bag, true);
       revealAround(st.r, st.c);
     } else if (ev.kind === 'teleport') {
       teleportHero(ev, st);
@@ -1061,6 +1110,11 @@
       repairBridge(ev);
     } else if (ev.kind === 'noTarget') {
       playBump();
+    } else if (ev.kind === 'noTool') {
+      playBump();
+      shakeBackpack();
+      var who = cellEl(ev.r, ev.c);
+      if (who) { who.classList.remove('shake'); void who.offsetWidth; who.classList.add('shake'); }
     } else if (ev.kind === 'turn') {
       placeHero(st.r, st.c, st.dir);
     } else if (ev.kind === 'check' && ev.left !== undefined) {
@@ -1070,6 +1124,7 @@
     } else if (ev.kind === 'bump') {
       placeHero(st.r, st.c, st.dir);
       bumpHero(ev);
+      if (Engine.REQ[st.bumped]) shakeBackpack();
     } else if (ev.kind === 'fall') {
       placeHero(st.r, st.c, st.dir);
       tileEffects(ev);
@@ -1122,7 +1177,8 @@
       if (el) el.classList.add('taken');
       game.tilesDirty = true;
       playDing(880);
-      if (npc.clue) setGuide(npc.who + ' ' + npc.clue, 'good');
+      if (npc.suspect) setGuide(npc.who + ' ' + npc.say + ' ' + npc.clue, 'good');
+      else if (npc.clue) setGuide(npc.who + ' ' + npc.clue, 'good');
       run.paused = false;
       if (run.auto) run.timer = setTimeout(stepOnce, speed());
     }
@@ -1154,10 +1210,15 @@
       if (el) { el.classList.add('taken'); }
       playDing(ev.coin ? 1320 : 880);
     }
-    if (ev.gate) {
+    if (ev.gate || ev.door) {
       game.tilesDirty = true;
       if (el) el.classList.add('open');
       playDing(660);
+    }
+    if (ev.item) {
+      game.tilesDirty = true;
+      if (el) el.classList.add('taken');
+      playDing(990);
     }
     if (ev.crumble) {
       game.tilesDirty = true;
@@ -1432,6 +1493,15 @@
     if (st.failed === 'noTarget') {
       why = st.noTarget === 'talk' ? 'Nu e nimeni aici cu care să vorbești.' : 'Nu e nimic de reparat aici.';
       setGuide(why + ' Privește ce e lângă erou.', 'bad');
+    } else if (st.failed === 'noTool') {
+      var tool = Engine.ITEM_INFO[st.noTool] || { icon: '', ro: '' };
+      why = st.noTool === 'badge' ? 'Paznicul a vrut să vadă insigna, dar ' + heroName(profile) + ' n-o avea în rucsac.'
+        : heroName(profile) + ' nu avea ' + tool.ro + ' în rucsac.';
+      setGuide((st.noTool === 'badge' ? 'Paznicul vrea să vadă insigna 🪪, dar nu e în rucsac!'
+        : 'Fără ' + tool.ro + ' ' + tool.icon + ' nu poți repara podul!') + ' Uită-te ce ai în rucsac și la blocurile tale.', 'bad');
+    } else if (st.failed === 'bump' && BAG_BUMP[st.bumped]) {
+      why = heroName(profile) + ' nu a putut trece: ' + BAG_BUMP[st.bumped][0] + '.';
+      setGuide('Stai! ' + BAG_BUMP[st.bumped][1] + ' Uită-te ce ai în rucsac și la blocurile tale.', 'bad');
     } else if (st.failed === 'bump' && st.bumped === 'G') {
       why = 'Paznicul nu l-a lăsat pe ' + heroName(profile) + ' să treacă.';
       setGuide('Stai! Paznicul nu te lasă să treci așa. Uită-te la blocurile pe care le ai.', 'bad');
@@ -1483,6 +1553,22 @@
     }, st.failed === 'hazard' ? 1100 : 500);
   }
 
+  // ce oprește detectivul (Misiunea 4): [motivul scurt, explicația pentru copil]; numesc unealta, nu pașii
+  var BAG_BUMP = {
+    X: ['ușa e încuiată', 'Ușa e încuiată 🔒 și se deschide doar cu cheia 🔑.'],
+    H: ['arhiva e încuiată', 'Arhiva e încuiată 🔒. Ai nevoie de cheie 🔑 și de lanternă 🔦.'],
+    '1': ['ușa roșie e încuiată', 'Ușa roșie se deschide doar cu cheia roșie 🔴.'],
+    '2': ['ușa albastră e încuiată', 'Ușa albastră se deschide doar cu cheia albastră 🔵.'],
+    '3': ['poarta grădinii e încuiată', 'Poarta grădinii se deschide doar cu 3 bilete 📜.'],
+    d: ['e prea întuneric', 'E prea întuneric aici! Fără lanternă 🔦 nu vezi pe unde mergi.'],
+    '%': ['tufișurile sunt prea dese', 'Tufișurile sunt prea dese. Fără hartă 🗺️ nu găsești cărarea.'],
+    Z: ['martorul nu l-a lăsat', 'Martorul nu vede fără lupă 🔍, așa că nu te lasă să treci.'],
+    '4': ['Cioara nu l-a lăsat', 'Suspectul nu te lasă să treci fără o dovadă.'],
+    '5': ['Pisica nu l-a lăsat', 'Suspectul nu te lasă să treci fără o dovadă.'],
+    '6': ['Veverița nu l-a lăsat', 'Suspectul nu te lasă să treci fără o dovadă.'],
+    Y: ['paznicul nu l-a lăsat', 'Paznicul nu te lasă să treci așa, pe lângă el.']
+  };
+
   function showBug(why, bugId) {
     playSiren();
     var p = document.createElement('p');
@@ -1521,7 +1607,13 @@
     var idx = LEVELS.indexOf(level);
     var next = LEVELS[idx + 1];
     var body = '<div class="big-stars">' + starsHtml(stars) + '</div>';
-    if (level.finale) body += '<p class="world-done">' + level.finale + '</p>';
+    var finale = level.finale;
+    if (finale && typeof finale === 'object') { // Marele caz: finalul depinde de indiciul din rucsac
+      var bag = (st && st.bag) || [];
+      var clue = Object.keys(finale).filter(function (k) { return bag.indexOf(k) >= 0; })[0];
+      finale = clue ? finale[clue] : 'Cazul e închis, detectivule! Perna Bufniței se întoarce acasă.';
+    }
+    if (finale) body += '<p class="world-done">' + finale + '</p>';
     if (extra) {
       body += '<p>Ai ajuns, dar programul mai avea pași de făcut după aceea (repetări sau blocuri în plus). ' +
         'Poți lua 3 stele cu un program care se oprește exact la final. Încerci?</p>';
@@ -1632,6 +1724,7 @@
     block: 'Nu e acesta. Pune degetul pe START și urmărește programul pe hartă, bloc cu bloc. Unde se încurcă eroul?',
     fix: 'Încă nu. Uită-te pe hartă încotro trebuia să meargă eroul în locul acela.',
     fixN: 'Încă nu. Numără pe hartă câți pași trebuie făcuți acolo.',
+    fixCond: 'Încă nu. Gândește-te ce are eroul în rucsac când ajunge acolo și ce poate face fără el.',
     order: 'Ordinea contează! Urmărește drumul cu degetul, de la START până la comoară.',
     where: 'Nu chiar. Urmărește programul cu degetul, pas cu pas. Ai grijă de câte ori se repetă fiecare buclă!',
     build: 'Programul nu a mers încă. Uită-te unde s-a oprit eroul și repară.',
@@ -1720,7 +1813,7 @@
     el.classList.add('container');
     var head = node.type === 'repeat' ? 'Repetă <span class="num"><b>' + node.n + '</b></span> ori'
       : node.type === 'repeatUntil' ? 'Repetă până la comoară'
-      : 'Dacă e drum <span class="cond-ph">' + Editor.CONDS[node.cond] + '</span>' + (node.type === 'ifElse' ? ' … altfel' : '');
+      : 'Dacă <span class="cond-ph">' + Editor.condLabel(node.cond) + '</span>' + (node.type === 'ifElse' ? ' … altfel' : '');
     var h = document.createElement('div');
     h.className = 'blk-head';
     h.innerHTML = '<span class="ico">' + m.icon + '</span><span class="lbl">' + head + '</span>';
@@ -1811,7 +1904,8 @@
         mb.trail(st.r, st.c, st.color);
         var el = mb.cell(ev.r, ev.c);
         if ((ev.key || ev.coin) && el) { el.classList.add('taken'); playDing(ev.coin ? 1320 : 880); }
-        if (ev.gate && el) el.classList.add('open');
+        if ((ev.gate || ev.door) && el) el.classList.add('open');
+        if (ev.item && el) { el.classList.add('taken'); playDing(990); }
         if (ev.crumble) { var old = mb.cell(ev.crumble.r, ev.crumble.c); if (old) old.classList.add('crumbled'); }
         if (ev.kind === 'fall') { playSplash(); mb.hero.classList.add('fall', 'fall-' + ev.hazard); }
         if (ev.kind === 'stray') { playBump(); if (el) el.classList.add('stray'); }
@@ -1989,7 +2083,7 @@
         row.className = 'ch-fix-row';
         t.fix.options.forEach(function (v) {
           var label = field === 'type' ? Editor.META[v].icon + ' ' + Editor.META[v].label
-            : field === 'cond' ? Editor.CONDS[v] : '× ' + v;
+            : field === 'cond' ? 'Dacă ' + Editor.condLabel(v) : '× ' + v;
           row.appendChild(button(label, 'btn-soft', function () {
             if (chal.busy) return;
             var fixed = Engine.fromCompact(t.program);
@@ -2000,7 +2094,7 @@
                 row.classList.add('locked');
                 taskSolved('Bug reparat! Eroul a ajuns la comoară. 🛠️');
               } else {
-                chMistake(field === 'n' ? CH_HINTS.fixN : CH_HINTS.fix);
+                chMistake(field === 'n' ? CH_HINTS.fixN : field === 'cond' ? CH_HINTS.fixCond : CH_HINTS.fix);
                 var back = staticProgram(program);
                 var sel = back.querySelector('[data-path=\'' + JSON.stringify(t.wrong) + '\']');
                 if (sel) sel.classList.add('selected');
@@ -2136,7 +2230,7 @@
       right.appendChild(ws);
       var count = head.querySelector('.ch-count');
       var editor = Editor.create({
-        workspace: ws, palette: pal, blocks: t.blocks, maxBlocks: t.maxBlocks, program: [],
+        workspace: ws, palette: pal, blocks: t.blocks, maxBlocks: t.maxBlocks, conds: t.conds || [], program: [],
         onChange: function () { if (!chal.busy) mb.reset(); },
         onRender: function (n, max) { count.innerHTML = 'Blocuri: <b>' + n + '</b> din ' + max; count.classList.toggle('full', n >= max); },
         onLimit: function () { setChText('Ai folosit toate blocurile. Poți scrie programul mai scurt, cu o buclă?', 'warn'); }

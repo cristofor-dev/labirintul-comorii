@@ -13,8 +13,8 @@
     turnRight:   { icon: '↻', label: 'Rotește dreapta', cat: 'turn' },
     repeat:      { icon: '🔁', label: 'Repetă', cat: 'loop' },
     repeatUntil: { icon: '💎', label: 'Repetă până la comoară', cat: 'loop' },
-    if:          { icon: '❓', label: 'Dacă e drum', cat: 'cond' },
-    ifElse:      { icon: '❓', label: 'Dacă e drum … altfel', cat: 'cond' },
+    if:          { icon: '🎒', label: 'Dacă', cat: 'cond' },
+    ifElse:      { icon: '🎒', label: 'Dacă … altfel', cat: 'cond' },
     talk:        { icon: '🗣️', label: 'Vorbește', cat: 'act' },
     fix:         { icon: '🔨', label: 'Repară', cat: 'act' },
     // instrucțiunile vagi ale robotului desenator (Misiunea 1)
@@ -24,8 +24,15 @@
     vHouse:      { icon: '🏠', label: 'Desenează o casă cu ușă și soare', cat: 'vague' },
     vOwl:        { icon: '🦉', label: 'Desenează o bufniță', cat: 'vague' }
   };
-  // „Dacă e drum …”: cele 4 direcții ale hărții, ca săgețile
-  var CONDS = { up: '⬆️ sus', right: '➡️ la dreapta', down: '⬇️ jos', left: '⬅️ la stânga' };
+  // „Dacă ai …”: condițiile se uită în rucsacul detectivului (Engine.parseCond); fiecare nivel își alege
+  // lista în level.conds. condLabel('has:key') = „ai 🔑”, 'not:hammer' = „nu ai 🔨”, 'and:key+lamp' = „ai 🔑 și 🔦”.
+  function condLabel(cond) {
+    var p = root.Engine && root.Engine.parseCond(cond);
+    if (!p) return 'alege…';
+    return (p.op === 'not' ? 'nu ai ' : 'ai ') + p.items.map(function (x) {
+      return (x.n > 1 ? x.n + ' ' : '') + root.Engine.ITEM_INFO[x.item].icon;
+    }).join(' și ');
+  }
   var MIN_N = 1, MAX_N = 12;
   var DRAG_THRESHOLD = 6;
 
@@ -36,15 +43,20 @@
     return el;
   }
 
-  function condSelect(value) {
-    return '<select class="cond" aria-label="Condiție">' + Object.keys(CONDS).map(function (k) {
-      return '<option value="' + k + '"' + (k === value ? ' selected' : '') + '>' + CONDS[k] + '</option>';
-    }).join('') + '</select>';
+  // meniul condițiilor; până alege copilul, blocul arată „alege…” (și nu e adevărat niciodată)
+  function condSelect(value, conds) {
+    var known = conds.indexOf(value) >= 0;
+    return '<select class="cond" aria-label="Ce cauți în rucsac">' +
+      '<option value=""' + (known ? '' : ' selected') + ' disabled>alege…</option>' +
+      conds.map(function (k) {
+        return '<option value="' + k + '"' + (k === value ? ' selected' : '') + '>' + condLabel(k) + '</option>';
+      }).join('') + '</select>';
   }
 
   function create(opts) {
     var program = opts.program || [];
     var maxBlocks = opts.maxBlocks || null;
+    var conds = opts.conds || [];
     var activeSlot = 'root';
     var selectedId = null; // blocul atins ultima dată (evidențiat și în Python)
     var enabled = true;
@@ -139,7 +151,7 @@
       } else if (node.type === 'repeatUntil') {
         head = 'Repetă până la comoară';
       } else {
-        head = 'Dacă e drum ' + (inPalette ? '<span class="cond-ph">' + CONDS.right + ' ▾</span>' + (node.type === 'ifElse' ? ' … altfel' : '') : condSelect(node.cond));
+        head = 'Dacă ' + (inPalette ? '<span class="cond-ph">ai … ▾</span>' + (node.type === 'ifElse' ? ' … altfel' : '') : condSelect(node.cond, conds));
       }
       el.appendChild(h('div', 'blk-head', '<span class="ico">' + m.icon + '</span><span class="lbl">' + head + '</span>' + del));
       if (inPalette) return el; // în paletă arătăm doar capul blocului, ca să încapă
@@ -389,5 +401,5 @@
     };
   }
 
-  root.Editor = { create: create, META: META, CONDS: CONDS };
+  root.Editor = { create: create, META: META, condLabel: condLabel };
 })(window);

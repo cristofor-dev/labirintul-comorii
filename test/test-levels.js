@@ -5,6 +5,7 @@ var Engine = require('../js/engine.js');
 var Levels = require('../js/levels.js');
 
 var failures = 0;
+var NPC_CHARS = 'NWGYZJ456'; // căsuțele cu personaje (vezi engine.js)
 function fail(level, msg) {
   failures++;
   console.log('  ✗ Nivelul ' + level.id + ' (' + level.name + '): ' + msg);
@@ -20,12 +21,32 @@ Levels.LEVELS.forEach(function (level) {
     if (level.blocks.indexOf(t) < 0) fail(level, 'soluția folosește blocul nepermis ' + t);
   });
 
+  checkConds(level, program);
   level.maps.forEach(function (m, i) {
     (m.variants || [undefined]).forEach(function (v) { checkMap(level, program, m, i, v); });
     if (m.variants) checkEncounters(level, program, m);
   });
   if (level.npcs) checkNpcs(level);
 });
+
+// Condițiile „Dacă ai …”: valide, cele din soluție sunt în meniu și mereu cel puțin una care nu ajută.
+function condsOf(list, acc) {
+  list.forEach(function (n) {
+    if (n.type === 'if' || n.type === 'ifElse') acc.push(n.cond);
+    if (n.body) condsOf(n.body, acc);
+    if (n.else) condsOf(n.else, acc);
+  });
+  return acc;
+}
+function checkConds(level, program) {
+  var hasIf = level.blocks.indexOf('if') >= 0 || level.blocks.indexOf('ifElse') >= 0;
+  if (!hasIf) { if (level.conds) fail(level, 'conds fără blocul „Dacă”'); return; }
+  if (!level.conds || !level.conds.length) { fail(level, 'blocul „Dacă” fără conds'); return; }
+  level.conds.forEach(function (c) { if (!Engine.parseCond(c)) fail(level, 'condiție greșită ' + c); });
+  var used = condsOf(program, []);
+  used.forEach(function (c) { if (level.conds.indexOf(c) < 0) fail(level, 'soluția folosește condiția ' + c + ', care nu e în meniu'); });
+  if (!level.conds.some(function (c) { return used.indexOf(c) < 0; })) fail(level, 'meniul n-are nicio condiție care să nu ajute');
+}
 
 function checkMap(level, program, m, i, variant) {
     var map = Engine.parseGrid(m.grid, variant);
@@ -60,7 +81,7 @@ function checkEncounters(level, program, m) {
     var map = Engine.parseGrid(m.grid, v);
     map.cells.forEach(function (row, r) {
       row.forEach(function (ch, c) {
-        if ('NWG'.indexOf(ch) < 0) return;
+        if (NPC_CHARS.indexOf(ch) < 0) return;
         var has = (level.npcs || []).some(function (n) { return n.at[0] === r && n.at[1] === c; });
         if (!has) fail(level, 'personaj fără date la ' + r + ',' + c);
       });
@@ -76,14 +97,14 @@ function checkNpcs(level) {
   var m = level.maps[0];
   level.npcs.forEach(function (n) {
     var found = (m.variants || [undefined]).some(function (v) {
-      return 'NWG'.indexOf(Engine.parseGrid(m.grid, v).cells[n.at[0]][n.at[1]]) >= 0;
+      return NPC_CHARS.indexOf(Engine.parseGrid(m.grid, v).cells[n.at[0]][n.at[1]]) >= 0;
     });
     if (!found) fail(level, n.name + ' nu stă pe o căsuță de personaj');
     if (!n.who || !n.name || !n.say) fail(level, n.name + ': lipsesc textele');
     if (n.dosar) {
       if (m.grid[n.at[0]][n.at[1]] === '?') fail(level, 'dosarul lui ' + n.name + ' e sub „?”');
       if (!Levels.CHALLENGES.some(function (c) { return c.id === n.dosar; })) fail(level, 'dosar inexistent ' + n.dosar);
-    } else if (!n.task) fail(level, n.name + ' n-are nici întrebare, nici dosar');
+    } else if (!n.task && !n.suspect) fail(level, n.name + ' n-are nici întrebare, nici dosar');
     var t = n.task;
     if (t && t.type === 'quiz' && !(t.q && t.hint && t.options[t.answer] !== undefined && t.options.length > 1)) fail(level, n.name + ': întrebare incompletă');
     if (t && t.type === 'where') {
@@ -119,7 +140,11 @@ function act(rows, prog) { return Engine.runToEnd(Engine.fromCompact(prog), Engi
 var actCases = [
   ['Vorbește lângă paznic', ['#####', '#SGT#', '#####'], [['talk'], ['right'], ['right']], null],
   ['Vorbește fără paznic', ['#####', '#S.T#', '#####'], [['talk']], 'noTarget'],
-  ['Repară lângă pod', ['#####', '#SRT#', '#####'], [['fix'], ['right'], ['right']], null],
+  ['Repară lângă pod, cu ciocan', ['######', '#ShRT#', '######'], [['right'], ['fix'], ['right'], ['right']], null],
+  ['Repară fără ciocan', ['#####', '#SRT#', '#####'], [['fix']], 'noTool'],
+  ['Paznicul porții vrea insigna', ['#####', '#SYT#', '#####'], [['talk']], 'noTool'],
+  ['Paznicul porții, cu insignă', ['######', '#SbYT#', '######'], [['right'], ['talk'], ['right'], ['right']], null],
+  ['Paznicul porții oprește eroul', ['######', '#SbYT#', '######'], [['right'], ['right']], 'bump'],
   ['Repară fără pod', ['#####', '#S.T#', '#####'], [['fix']], 'noTarget'],
   ['Paznicul oprește eroul', ['#####', '#SGT#', '#####'], [['right']], 'bump'],
   ['Podul rupt doboară eroul', ['#####', '#SRT#', '#####'], [['right']], 'hazard']
@@ -128,11 +153,6 @@ actCases.forEach(function (t) {
   var res = act(t[1], t[2]);
   if (t[3] === null ? !res.won : res.failed !== t[3]) { failures++; console.log('  ✗ ' + t[0] + ': ' + res.failed); }
 });
-['G', 'R'].forEach(function (ch) {
-  var map = Engine.parseGrid(['#####', '#S' + ch + 'T#', '#####']);
-  if (Engine.pathAhead(Engine.newState(map, 1), 1)) { failures++; console.log('  ✗ ' + ch + ' nu trebuie să fie drum'); }
-});
-
 // Programe greșite trebuie să eșueze corect.
 var lvl1 = Levels.LEVELS.filter(function (l) { return l.id === 1; })[0];
 var map1 = Engine.parseGrid(lvl1.maps[0].grid);
@@ -140,7 +160,7 @@ var bump = Engine.runToEnd(Engine.fromCompact([['up']]), map1, 1);
 if (bump.failed !== 'bump') { failures++; console.log('  ✗ lovirea de zid nu e detectată'); }
 var short = Engine.runToEnd(Engine.fromCompact([['right']]), map1, 1);
 if (short.failed !== 'ended') { failures++; console.log('  ✗ programul scurt nu e detectat'); }
-var loop = Engine.runToEnd(Engine.fromCompact([['repeatUntil', [['if', 'up', [['up']]]]]]), map1, 1);
+var loop = Engine.runToEnd(Engine.fromCompact([['repeatUntil', [['if', 'has:key', [['up']]]]]]), map1, 1);
 if (loop.failed !== 'limit') { failures++; console.log('  ✗ bucla infinită nu e oprită'); }
 var empty = Engine.runToEnd(Engine.fromCompact([['repeatUntil', []]]), map1, 1);
 if (empty.failed !== 'limit') { failures++; console.log('  ✗ bucla goală nu e oprită'); }
@@ -210,21 +230,33 @@ check('comoara falsă', ['#####', '#SFT#', '#####'], [['right']], { failed: 'haz
 check('culoarea greșită', ['######', '#SDE.#', '######'], [['right'], ['right']], { failed: 'stray' });
 check('găleata de vopsea', ['######', '#SQE.#', '######'], [['right'], ['right']], { won: true });
 
-// „Dacă e drum”: zidul, apa, lava și comoara falsă nu sunt drum; poarta e drum doar cu cheia.
-function look(grid, cond, want, keys) {
-  var st = Engine.newState(Engine.parseGrid(grid), 1);
-  st.keys = keys || 0;
-  if (Engine.pathAhead(st, cond) !== want) { failures++; console.log('  ✗ Dacă e drum ' + cond + ' pe ' + grid.join('/') + ' ≠ ' + want); }
-}
-look(['###', '#S.', '###'], 'right', true);
-look(['###', '#S#', '###'], 'right', false);
-look(['#.#', '#S#', '###'], 'up', true);
-look(['###', '#S#', '#A#'], 'down', false);
-look(['###', 'LS#', '###'], 'left', false);
-look(['###', '#SF', '###'], 'right', false);
-look(['###', '#SM', '###'], 'right', true);
-look(['###', '#SU', '###'], 'right', false);
-look(['###', '#SU', '###'], 'right', true, 1);
+// Rucsacul detectivului: obiectele intră singure în rucsac, ușile cer ce trebuie, „Dacă ai” se uită în rucsac.
+check('ușa fără cheie', ['#####', '#SXT#', '#####'], [['right']], { failed: 'bump', bumped: 'X' });
+check('ușa cu cheie', ['######', '#SkXT#', '######'], [['repeat', 3, [['right']]]], { won: true });
+check('cheia nu se consumă la ușă', ['#######', '#SkXXT#', '#######'], [['repeat', 4, [['right']]]], { won: true });
+check('arhiva doar cu cheie', ['#######', '#SkHT.#', '#######'], [['repeat', 3, [['right']]]], { failed: 'bump', bumped: 'H' });
+check('arhiva cu cheie și lanternă', ['#######', '#SklHT#', '#######'], [['repeat', 4, [['right']]]], { won: true });
+check('întunericul fără lanternă', ['#####', '#SdT#', '#####'], [['right']], { failed: 'bump', bumped: 'd' });
+check('întunericul cu lanternă', ['######', '#SldT#', '######'], [['repeat', 3, [['right']]]], { won: true });
+check('ușa roșie cu cheia albastră', ['######', '#Su1T#', '######'], [['repeat', 3, [['right']]]], { failed: 'bump', bumped: '1' });
+check('poarta cu 2 bilete', ['#######', '#Snn3T#', '#######'], [['repeat', 4, [['right']]]], { failed: 'bump', bumped: '3' });
+check('poarta cu 3 bilete', ['########', '#Snnn3T#', '########'], [['repeat', 5, [['right']]]], { won: true });
+check('martorul miop fără lupă', ['#####', '#SZT#', '#####'], [['right']], { failed: 'bump', bumped: 'Z' });
+check('veverița schimbă ghinda pe hartă', ['########', '#ScJ%.T#', '########'], [['repeat', 5, [['right']]]], { won: true });
+check('fără ghindă, nici hartă', ['#######', '#SJ%.T#', '#######'], [['repeat', 4, [['right']]]], { failed: 'bump', bumped: '%' });
+check('suspectul fără dovadă', ['#####', '#S4T#', '#####'], [['right']], { failed: 'bump', bumped: '4' });
+check('suspectul cu dovadă', ['######', '#Sf4T#', '######'], [['repeat', 3, [['right']]]], { won: true });
+check('Dacă ai 🔑 (fără cheie)', ['#####', '#S.T#', '#####'], [['if', 'has:key', [['right']]], ['right'], ['right']], { won: true });
+check('Dacă ai 🔑 (cu cheie)', ['######', '#Sk.T#', '######'], [['right'], ['if', 'has:key', [['right']]], ['right']], { won: true });
+check('Dacă nu ai 🔨 … altfel', ['######', '#S..T#', '#.####', '######'], [['ifElse', 'not:hammer', [['repeat', 3, [['right']]]], [['down']]]], { won: true });
+check('Dacă ai 🔑 și 🔦, cu o singură', ['######', '#Sk.T#', '#.####', '######'], [['right'], ['ifElse', 'and:key+lamp', [['down']], [['right'], ['right']]]], { won: true });
+check('ghinda dată nu mai e în rucsac', ['#######', '#ScJ.T#', '#######'], [['right'], ['right'], ['if', 'has:acorn', [['up']]], ['right'], ['right']], { won: true });
+[['has:key', true], ['not:key', false], ['has:lamp', false], ['not:lamp', true], ['and:key+lamp', false], ['has:note2', true], ['has:note3', false],
+  ['not:note3', true], ['right', false], ['', false], ['has:dragon', false]].forEach(function (t) {
+  var st = Engine.newState(Engine.parseGrid(['#####', '#S.T#', '#####']), 1);
+  st.bag = ['key', 'note', 'note'];
+  if (Engine.testCond(st, t[0]) !== t[1]) { failures++; console.log('  ✗ condiția ' + t[0] + ' ≠ ' + t[1]); }
+});
 
 // Dosarele detectivului: fiecare sarcină are exact răspunsul pe care îl așteaptă jocul.
 function nodeAt(list, path) {

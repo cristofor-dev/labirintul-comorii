@@ -1,6 +1,6 @@
 // Nivelele jocului, grupate pe misiuni. Hartă: '#' zid, '.' drum, 'S' start, 'T' comoară,
 // 'P' bolovan (te lovești de el), 'L' lavă și 'A' apă (cazi în ele), 'B' pod.
-// Misiunea 4: 'N'/'W' martor, 'G' paznic, 'R' pod rupt, '?' căsuță ascunsă (vezi comentariul misiunii).
+// Misiunea 4: rucsacul detectivului (obiecte, uși, personaje; vezi comentariul misiunii și engine.js), '?' căsuță ascunsă.
 // 'D' = linia unui desen-model (Misiunea 1, robotul desenator): în loc de comoară, eroul trebuie să
 // treacă pe toate pătrățelele desenului fără să iasă din el.
 // dir = direcția de start (0 sus, 1 dreapta, 2 jos, 3 stânga).
@@ -21,12 +21,12 @@
     { id: 2, number: 3, name: 'Arhitectul', color: '#f59e0b', icon: '🏗️', available: true,
       intro: 'Un arhitect vede ce se repetă. Blocul „Repetă” face aceiași pași de mai multe ori, ca să scrii mai puțin.' },
     { id: 3, number: 4, name: 'Detectivul junior', color: '#10b981', icon: '🔍', available: true,
-      intro: 'Cine a mutat perna Bufniței? Un detectiv se uită în jur înainte să facă un pas: cu „Dacă e drum”, eroul verifică singur pe unde poate merge, iar personajele de pe hartă îi dau indicii.' }
+      intro: 'Cine a mutat perna Bufniței? Detectivul strânge în rucsac tot ce găsește pe drum: chei, lanterne, lupe și indicii. Cu blocul „Dacă ai”, eroul se uită în rucsac și alege singur drumul, iar personajele de pe hartă îi dau indicii.' }
   ];
 
   var MOVE_ABS = ['up', 'down', 'left', 'right'];
-  var LOOK = MOVE_ABS.concat(['repeatUntil', 'if']);
-  var LOOK_ELSE = LOOK.concat(['ifElse']);
+  var BAG = MOVE_ABS.concat(['repeat', 'repeatUntil', 'if']); // Misiunea 4: rucsacul detectivului
+  var BAG_ELSE = BAG.concat(['ifElse']);
 
   var LEVELS = [
     // Fiecare nivel aduce o surpriză (icon = surpriza, afișată pe butonul nivelului).
@@ -389,173 +389,176 @@
       solution: [['repeat', 2, [['repeat', 3, [['up'], ['right']]], ['repeat', 3, [['right'], ['down']]]]]] },
 
     // ---------------- Misiunea 4 (Detectivul junior): cine a mutat perna Bufniței? ----------------
-    // O singură hartă pe nivel. Căsuțele '?' au alt conținut la fiecare pornire (maps[0].variants: câte un
-    // șir pentru fiecare variantă, cu un caracter pentru fiecare '?', în ordinea citirii), deci eroul
-    // trebuie să se uite în jur: condițiile privesc în cele 4 direcții ale hărții (eroul nu se rotește).
-    // Programul trebuie să meargă pe toate variantele; jocul le verifică pe ascuns după o victorie.
+    // Rucsacul detectivului: eroul ia singur obiectele (litere mici, vezi Engine.ITEMS) când calcă pe ele,
+    // iar blocul „Dacă ai …” se uită în rucsac. Ce e sub căsuțele '?' se schimbă la fiecare pornire
+    // (maps[0].variants: câte un șir pentru fiecare variantă, cu un caracter pentru fiecare '?', în ordinea
+    // citirii), deci programul trebuie să meargă pe toate variantele; jocul le verifică pe ascuns după o victorie.
+    // conds = condițiile din meniul blocului „Dacă” (Engine.testCond), mereu cu cel puțin una care nu ajută.
     // npcs = personajele de pe hartă: at [rând, coloană], who (emoji), name, say (ce spune), clue (indiciul
-    // de după răspuns) și fie task (o întrebare), fie dosar (id din CHALLENGES). 'N'/'W' se întâlnesc
-    // călcând pe căsuță, 'G' cu blocul „Vorbește”. Dosarele nu stau niciodată pe un '?'.
-    // finale = ce află eroul la comoară, la sfârșitul misiunii.
-    { id: 21, world: 3, name: 'Pe aleea din parc', icon: '🐱',
-      hint: 'Bloc nou: „Repetă până la comoară”. Face ce pui înăuntrul lui iar și iar, până ajunge eroul la comoară. Cine stă pe alee are ceva să-ți spună!',
-      blocks: MOVE_ABS.concat(['repeatUntil']), optimal: 2, maxBlocks: 3,
-      maps: [{ dir: 1, grid: [
-        '#################',
-        '#S.....N.......T#',
-        '#################'] }],
-      npcs: [{ at: [1, 7], who: '🐱', name: 'Pisica',
-        say: 'Miau! Am un indiciu pentru tine, dar întâi să văd dacă ești detectiv.',
-        clue: 'Lângă pernă am găsit o pană mare și moale.',
-        task: { type: 'quiz', q: 'Când se oprește blocul „Repetă până la comoară”?',
-          options: ['După 3 pași', 'Când eroul ajunge la comoară', 'Niciodată'], answer: 1,
-          hint: 'Citește încă o dată numele blocului.' } }],
-      solution: [['repeatUntil', [['right']]]] },
+    // de după răspuns) și fie task (o întrebare), fie dosar (id din CHALLENGES), fie suspect: true.
+    // 'N' se întâlnește călcând pe căsuță, 'Y' cu blocul „Vorbește”, 'Z' 'J' și suspecții '4' '5' '6' tot
+    // călcând (dacă ai ce le trebuie). Dosarele nu stau niciodată pe un '?'.
+    // finale = ce află eroul la comoară, la sfârșitul misiunii (aici, după indiciul din rucsac).
+    { id: 21, world: 3, name: 'Biroul detectivului', icon: '🔑',
+      hint: 'Bloc nou: „Dacă ai”. Calcă pe un obiect și intră singur în rucsac. Cheia nu stă niciodată în același loc 🔑, iar ușa se deschide doar cu ea.',
+      blocks: BAG, conds: ['has:key', 'not:key', 'has:lamp'], optimal: 7, maxBlocks: 9,
+      maps: [{ dir: 1, variants: ['k#', '.k'], grid: [
+        '#########',
+        '#S.?.X.T#',
+        '###?#####',
+        '#########'] }],
+      solution: [['repeat', 2, [['right']]], ['if', 'not:key', [['down'], ['up']]], ['repeat', 4, [['right']]]] },
 
-    { id: 22, world: 3, name: 'Răscrucea', icon: '❓',
-      hint: 'Bloc nou: „Dacă e drum”. Căsuțele „?” se schimbă la fiecare pornire, așa că eroul trebuie să se uite unde poate merge. Ai la îndemână „Repetă până la comoară” și „Dacă e drum”.',
-      blocks: LOOK, optimal: 5, maxBlocks: 6,
-      maps: [{ dir: 1, variants: ['.##', '#.#', '##.'], grid: [
-        '##########',
-        '#S......##',
-        '###?#?#?##',
-        '###.....T#',
-        '##########'] }],
-      solution: [['repeatUntil', [['if', 'down', [['down']]], ['if', 'right', [['right']]]]]] },
+    { id: 22, world: 3, name: 'Pivnița întunecată', icon: '🔦',
+      hint: 'Prin întuneric treci doar cu lanterna 🔦. Uneori o găsești pe drum, alteori nu, iar afară se poate ocoli. Ai la dispoziție blocurile „Dacă ai” și „Dacă ai … altfel”.',
+      blocks: BAG_ELSE, conds: ['has:lamp', 'not:lamp', 'has:key'], optimal: 9, maxBlocks: 11,
+      maps: [{ dir: 1, variants: ['l#', '..'], grid: [
+        '###########',
+        '#SN?.ddd.T#',
+        '####..?..##',
+        '###########'] }],
+      npcs: [{ at: [1, 2], who: '🧹', name: 'Îngrijitorul',
+        say: 'Bună, detectivule! În pivniță e beznă. Răspunde-mi la asta și îți spun ce am văzut.',
+        clue: 'Azi-noapte a trecut cineva pe aici, fără niciun zgomot. N-am apucat să văd cine.',
+        task: { type: 'quiz', q: 'Scrie „Dacă ai 🔦”, dar în rucsac nu e nicio lanternă. Ce face eroul?',
+          options: ['Face ce e în bloc', 'Sare peste ce e în bloc', 'Se oprește programul'], answer: 1,
+          hint: 'Gândește-te ce face blocul „Dacă” atunci când răspunsul e „nu”.' } }],
+      solution: [['repeat', 3, [['right']]], ['if', 'not:lamp', [['down']]], ['repeat', 4, [['right']]], ['if', 'not:lamp', [['up']]], ['right']] },
 
-    { id: 23, world: 3, name: 'Biblioteca', icon: '📚',
-      hint: 'Sub căsuțele „?” pot fi monede, iar comoara se deschide doar după ce le strângi pe toate. Ai la îndemână „Repetă până la comoară” și „Dacă e drum”.',
-      blocks: LOOK, optimal: 5, maxBlocks: 6,
-      maps: [{ dir: 1, variants: ['M##.', '#M#M', '.#M#', '#.#M'], grid: [
-        '############',
-        '#S.N....####',
-        '####?#?#####',
-        '####......##',
-        '######?#?###',
-        '######....T#',
-        '############'] }],
-      npcs: [{ at: [1, 3], who: '📚', name: 'Bibliotecara', dosar: 101,
-        say: 'Liniște, te rog! Am un dosar secret pentru tine. Rezolvă-l și îți spun ce am văzut.',
-        clue: 'Azi-noapte a trecut cineva pe aici, fără niciun zgomot.' }],
-      solution: [['repeatUntil', [['if', 'down', [['down']]], ['if', 'right', [['right']]]]]] },
+    { id: 23, world: 3, name: 'Poarta parcului', icon: '🪪',
+      hint: 'Bloc nou: „Vorbește”. Paznicul te lasă să treci doar dacă ai insigna de detectiv 🪪. Pe lângă gard se poate ocoli. Ai la dispoziție „Dacă ai … altfel”.',
+      blocks: BAG_ELSE.concat(['talk']), conds: ['has:badge', 'not:badge', 'has:key'], optimal: 11, maxBlocks: 13,
+      maps: [{ dir: 1, variants: ['b#', '..'], grid: [
+        '########',
+        '#S?.Y.T#',
+        '###.?.##',
+        '########'] }],
+      npcs: [{ at: [1, 4], who: '💂', name: 'Paznicul',
+        say: 'Insigna e în regulă. Mai am o singură întrebare, ca să știu sigur că ești detectiv.',
+        clue: 'Noaptea, ceva a trecut peste gardul parcului. N-a deschis poarta.',
+        task: { type: 'quiz', q: 'În blocul „Dacă ai … altfel”, câte ramuri face eroul la o verificare?',
+          options: ['Amândouă', 'Una singură', 'Niciuna'], answer: 1,
+          hint: 'Gândește-te la o răscruce: poți merge pe două drumuri deodată?' } }],
+      solution: [['repeat', 2, [['right']]], ['ifElse', 'has:badge', [['talk'], ['repeat', 2, [['right']]]], [['down'], ['repeat', 2, [['right']]], ['up']]], ['right']] },
 
-    { id: 24, world: 3, name: 'Lacul înghețat', icon: '🧊',
-      hint: 'Pe gheață eroul alunecă până dă de ceva. Ai la îndemână „Repetă până la comoară” și „Dacă e drum”.',
-      blocks: LOOK, optimal: 5, maxBlocks: 6,
-      maps: [{ dir: 1, variants: ['I#', '#.', '.#'], grid: [
-        '############',
-        '#S.NIII....#',
-        '#######?#?##',
-        '#######...T#',
-        '############'] }],
-      npcs: [{ at: [1, 3], who: '🎣', name: 'Pescarul',
+    { id: 24, world: 3, name: 'Podul vechi', icon: '🔨',
+      hint: 'Bloc nou: „Repară”. Podul rupt se repară doar cu ciocanul 🔨, iar ciocanul nu stă mereu în același loc. Ai la dispoziție blocul „Dacă nu ai”.',
+      blocks: BAG_ELSE.concat(['fix']), conds: ['has:hammer', 'not:hammer', 'not:key'], optimal: 8, maxBlocks: 10,
+      maps: [{ dir: 1, variants: ['h#', '.h'], grid: [
+        '#########',
+        '#SN?.R.T#',
+        '####?####',
+        '#########'] }],
+      npcs: [{ at: [1, 2], who: '🎣', name: 'Pescarul',
         say: 'Stai, că alunecă rău pe aici! Hai să vedem dacă știi cum merge gheața.',
-        clue: 'Noaptea, ceva a zburat peste lac. Avea aripi mari.',
+        clue: 'Noaptea, ceva a trecut peste râu fără să folosească podul.',
         task: { type: 'where', q: 'Unde se oprește eroul? Atinge pătrățelul!',
           grid: [
             '#########',
             '#S.III..#',
             '#########'],
           program: [['right'], ['right']] } }],
-      solution: [['repeatUntil', [['if', 'down', [['down']]], ['if', 'right', [['right']]]]]] },
+      solution: [['repeat', 3, [['right']]], ['if', 'not:hammer', [['down'], ['up']]], ['fix'], ['repeat', 3, [['right']]]] },
 
-    { id: 25, world: 3, name: 'Turnul', icon: '💂',
-      hint: 'Bloc nou: „Vorbește”. Merge doar când stai lângă paznic, altfel n-ai cu cine vorbi. Ai la îndemână și „Repetă până la comoară” și „Dacă e drum”.',
-      blocks: LOOK.concat(['talk']), optimal: 7, maxBlocks: 8,
-      maps: [{ dir: 1, variants: ['.#', '#.'], grid: [
-        '##############',
-        '#S.G..O#O....#',
-        '#########?#?##',
-        '#########...T#',
-        '##############'] }],
-      npcs: [{ at: [1, 3], who: '💂', name: 'Paznicul',
-        say: 'Stai! Pe aici trec doar cei care știu cum gândește un program.',
-        clue: 'Am văzut doi ochi mari, în întuneric. Stăteau de veghe toată noaptea.',
-        task: { type: 'quiz', q: 'Scrie „Dacă e drum ➡ Dreapta”, dar la dreapta eroului e zid. Ce face eroul?',
-          options: ['Intră în zid', 'Sare peste ce e în bloc', 'Se oprește programul'], answer: 1,
-          hint: 'Gândește-te ce face blocul „Dacă” atunci când răspunsul e „nu”.' } }],
-      solution: [['right'], ['talk'], ['repeatUntil', [['if', 'down', [['down']]], ['if', 'right', [['right']]]]]] },
+    { id: 25, world: 3, name: 'Două uși', icon: '🚪',
+      hint: 'Uneori găsești cheia roșie 🔴, alteori cheia albastră 🔵, iar uneori niciuna. Fiecare cheie deschide ușa de culoarea ei. Un „Dacă” poate sta în ramura „altfel” a altui „Dacă”.',
+      blocks: BAG_ELSE, conds: ['has:red', 'has:blue', 'not:red', 'has:key'], optimal: 13, maxBlocks: 15,
+      maps: [{ dir: 1, variants: ['r#', 'u#', '..'], grid: [
+        '######',
+        '##1..#',
+        '#S??T#',
+        '##2..#',
+        '######'] }],
+      solution: [['right'], ['ifElse', 'has:red', [['up'], ['repeat', 2, [['right']]], ['down']],
+        [['ifElse', 'has:blue', [['down'], ['repeat', 2, [['right']]], ['up']], [['repeat', 2, [['right']]]]]]]] },
 
-    { id: 36, world: 3, name: 'Pivnița', icon: '🧹',
-      hint: 'Poarta se deschide doar dacă ai cheie, iar cu o cheie în buzunar ea e drum pentru „Dacă”. Ai la îndemână „Repetă până la comoară” și „Dacă e drum”.',
-      blocks: LOOK, optimal: 5, maxBlocks: 6,
-      maps: [{ dir: 1, variants: ['U#', '#U'], grid: [
-        '############',
-        '#S.W....####',
-        '####?#?#####',
-        '####.....T##',
-        '############'] }],
-      npcs: [{ at: [1, 3], who: '🧹', name: 'Îngrijitorul', dosar: 102,
-        say: 'Am cheia de la poartă, dar o dau doar cui rezolvă dosarul ăsta.',
-        clue: 'Poftim cheia! 🗝️ Și încă ceva: pe jos, lângă pernă, erau urme de gheare mici.' }],
-      solution: [['repeatUntil', [['if', 'down', [['down']]], ['if', 'right', [['right']]]]]] },
+    { id: 36, world: 3, name: 'Martorul miop', icon: '👓',
+      hint: 'Martorul nu vede fără lupă 🔍 și nu te lasă să treci până nu te vede. Lupa e când pe drum, când în altă parte. Ai la dispoziție „Dacă ai” și „Dacă ai … altfel”.',
+      blocks: BAG_ELSE, conds: ['has:lens', 'not:lens', 'has:key'], optimal: 7, maxBlocks: 9,
+      maps: [{ dir: 1, variants: ['#g', 'g.'], grid: [
+        '########',
+        '###?####',
+        '#S?.Z.T#',
+        '########'] }],
+      npcs: [{ at: [2, 4], who: '👴', name: 'Martorul miop', dosar: 101,
+        say: 'Cine-i acolo? A, acum te văd, cu lupa ta! Am un dosar secret pentru tine. Rezolvă-l și îți spun ce am văzut.',
+        clue: 'Am văzut o umbră lângă perna Bufniței. Era mică și se mișca repede.' }],
+      solution: [['repeat', 2, [['right']]], ['if', 'not:lens', [['up'], ['down']]], ['repeat', 3, [['right']]]] },
 
-    { id: 37, world: 3, name: 'Grădina', icon: '🌻',
-      hint: 'Bloc nou: „Dacă e drum … altfel”. Poate alege între două lucruri. Ai la îndemână și „Repetă până la comoară”.',
-      blocks: LOOK_ELSE, optimal: 4, maxBlocks: 5,
-      maps: [{ dir: 1, variants: ['.#.##', '#.#.#', '#.##.'], grid: [
-        '############',
-        '#######...T#',
-        '#######?#?##',
-        '###.......##',
-        '###?#?#?####',
-        '#SN.....####',
-        '############'] }],
-      npcs: [{ at: [5, 2], who: '🌻', name: 'Grădinarul',
+    { id: 37, world: 3, name: 'Arhiva', icon: '🗄️',
+      hint: 'Ușa arhivei are o încuietoare și e întuneric dincolo de ea: îți trebuie și cheia 🔑, și lanterna 🔦. Pe hol se poate ocoli. Uită-te bine la toate condițiile din meniul blocului „Dacă”.',
+      blocks: BAG_ELSE, conds: ['has:key', 'has:lamp', 'and:key+lamp'], optimal: 10, maxBlocks: 12,
+      maps: [{ dir: 1, variants: ['kl#', 'k..', '.l.', '...'], grid: [
+        '##########',
+        '#SN??.H.T#',
+        '#####.?.##',
+        '##########'] }],
+      npcs: [{ at: [1, 2], who: '📚', name: 'Arhivara',
+        say: 'Liniște, te rog! În arhivă intră doar cine gândește înainte să pășească.',
+        clue: 'În dosarele mele scrie că perna a fost mutată la miezul nopții.',
+        task: { type: 'quiz', q: 'Ușa cere „🔑 și 🔦”. În rucsac ai doar 🔑. Se deschide ușa?',
+          options: ['Da', 'Nu'], answer: 1,
+          hint: '„Și” înseamnă că trebuie să le ai pe amândouă.' } }],
+      solution: [['repeat', 4, [['right']]], ['ifElse', 'and:key+lamp', [['repeat', 2, [['right']]]], [['down'], ['repeat', 2, [['right']]], ['up']]], ['right']] },
+
+    { id: 38, world: 3, name: 'Târgul veveriței', icon: '🌰',
+      hint: 'Veverița dă harta 🗺️ pe o ghindă 🌰, iar cu harta găsești drumul scurt prin tufișuri. Ghinda nu e mereu pe drum. Ai grijă: ce dai, nu mai ai în rucsac!',
+      blocks: BAG_ELSE, conds: ['has:map', 'has:acorn', 'not:map'], optimal: 10, maxBlocks: 12,
+      maps: [{ dir: 1, variants: ['#c', '..'], grid: [
+        '##########',
+        '#####.?.##',
+        '#S?.J.%.T#',
+        '##########'] }],
+      npcs: [{ at: [2, 4], who: '🐿️', name: 'Veverița', dosar: 102,
+        say: 'Bine ai venit la târg! Am un dosar pentru tine, iar dacă ai o ghindă, facem și un schimb.',
+        clue: 'Și eu am fost azi-noapte lângă copacul Bufniței. Dar nu numai eu!' }],
+      solution: [['repeat', 4, [['right']]], ['ifElse', 'has:map', [['repeat', 2, [['right']]]], [['up'], ['repeat', 2, [['right']]], ['down']]], ['right']] },
+
+    { id: 39, world: 3, name: 'Grădina cu urme', icon: '📜',
+      hint: 'Biletul e rupt în 3 bucăți 📜 și ele își schimbă locul. Poarta grădinii se deschide doar cu toate trei. Ai la dispoziție „Repetă” și „Dacă ai”.',
+      blocks: BAG_ELSE, conds: ['has:note3', 'not:note3', 'has:note', 'not:note'], optimal: 7, maxBlocks: 9,
+      maps: [{ dir: 1, variants: ['nnnA', 'n.nn', '.nnn', 'nn.n'], grid: [
+        '##########',
+        '#SN???.3T#',
+        '######?###',
+        '##########'] }],
+      npcs: [{ at: [1, 2], who: '🌻', name: 'Grădinarul',
         say: 'Bună! Florile mele îmi spun tot. Răspunde-mi la asta și îți zic ce au văzut.',
-        clue: 'Cine a mutat perna a stat noaptea sus, într-un copac.',
-        task: { type: 'quiz', q: 'În blocul „Dacă e drum … altfel”, câte ramuri face eroul la o verificare?',
-          options: ['Amândouă', 'Una singură', 'Niciuna'], answer: 1,
-          hint: 'Gândește-te la o răscruce: poți merge pe două drumuri deodată?' } }],
-      solution: [['repeatUntil', [['ifElse', 'up', [['up']], [['right']]]]]] },
-
-    { id: 38, world: 3, name: 'Râul', icon: '🔨',
-      hint: 'Bloc nou: „Repară”. Merge doar când stai lângă un pod rupt, iar podul rupt nu e drum pentru „Dacă”. Ai la îndemână și „Repetă până la comoară” și „Dacă e drum … altfel”.',
-      blocks: LOOK_ELSE.concat(['fix']), optimal: 4, maxBlocks: 5,
-      maps: [{ dir: 1, variants: ['R.R', '.RR', 'RR.'], grid: [
-        'AAAAAAAAAAAAA',
-        'AS.?.?.C.?.TA',
-        'AAAAAAAAAAAAA'] }],
-      solution: [['repeatUntil', [['ifElse', 'right', [['right']], [['fix']]]]]] },
-
-    { id: 39, world: 3, name: 'Sala comorilor', icon: '🗝️',
-      hint: 'Sub căsuțele „?” se pot ascunde comori false: pentru un detectiv, ele nu sunt drum. Ai la îndemână „Vorbește”, „Repetă până la comoară” și „Dacă e drum … altfel”.',
-      blocks: LOOK_ELSE.concat(['talk']), optimal: 6, maxBlocks: 7,
-      maps: [{ dir: 1, variants: ['F.#', '.#.', '.F.'], grid: [
-        '############',
-        '#S.G..?.####',
-        '#####?#?####',
-        '#####....T##',
-        '############'] }],
-      npcs: [{ at: [1, 3], who: '🗝️', name: 'Paznicul-șef', dosar: 103,
-        say: 'Mai departe nu trece nimeni fără ultimul dosar!',
-        clue: 'Cel pe care îl cauți e foarte înțelept și îi plac recruții isteți.' }],
-      solution: [['right'], ['talk'], ['repeatUntil', [['ifElse', 'right', [['right']], [['down']]]]]] },
+        clue: 'Biletul spune: „Cine a mutat perna a lăsat un semn în urmă. Caută-l!”',
+        task: { type: 'quiz', q: 'Ai în rucsac 2 bucăți de bilet 📜. E adevărat „ai 3 📜”?',
+          options: ['Da', 'Nu'], answer: 1,
+          hint: 'Numără bucățile din rucsac.' } }],
+      solution: [['repeat', 5, [['right']]], ['if', 'not:note3', [['down'], ['up']]], ['repeat', 2, [['right']]]] },
 
     { id: 40, world: 3, name: 'Marele caz', icon: '🏆',
-      hint: 'Totul la un loc! Un „Dacă” poate sta în alt „Dacă”. Ai la îndemână toate blocurile detectivului.',
-      blocks: LOOK_ELSE.concat(['talk', 'fix']), optimal: 9, maxBlocks: 11,
-      maps: [{ dir: 1, variants: ['R..', '.R.', '..R', 'RRR'], grid: [
-        '##############',
-        '#SN.G.?.?.####',
-        '#########?####',
-        '#########...T#',
-        '##############'] }],
+      hint: 'Totul la un loc! Indiciul din rucsac arată cine a mutat perna: 🪶 Cioara, 🧶 Pisica, 🌰 Veverița. Suspectul te lasă să treci doar dacă ai dovada. Ai la dispoziție toate blocurile detectivului.',
+      blocks: BAG_ELSE, conds: ['has:feather', 'has:yarn', 'has:acorn', 'not:feather'], optimal: 15, maxBlocks: 17,
+      maps: [{ dir: 1, variants: ['f', 'y', 'c'], grid: [
+        '########',
+        '###4..##',
+        '#SN?5.T#',
+        '###6..##',
+        '########'] }],
       npcs: [
-        { at: [1, 2], who: '🦊', name: 'Vulpea',
-          say: 'Hei, detectivule! Ești aproape. O ultimă ghicitoare de la mine.',
-          clue: 'Pană mare, zbor fără zgomot, ochi mari, gheare mici… Te gândești la cineva?',
-          task: { type: 'quiz', q: 'Toți paznicii au câte o cheie. Rex e paznic. Ce știm sigur?',
-            options: ['Rex are o cheie', 'Rex nu are nicio cheie', 'Rex are două chei'], answer: 0,
-            hint: 'Citește încă o dată prima propoziție.' } },
-        { at: [1, 4], who: '💂', name: 'Paznicul comorii',
-          say: 'Comoara e chiar după mine. Spune-mi întâi asta:',
-          clue: 'Bine judecat! Drumul e liber.',
-          task: { type: 'quiz', q: 'Sunt trei perne: roșie, verde și albastră. Perna mutată nu e roșie și nu e verde. Ce culoare are?',
-            options: ['Roșie', 'Verde', 'Albastră'], answer: 2,
-            hint: 'Taie din listă culorile care nu pot fi.' } }],
-      finale: 'Pană mare, zbor fără zgomot, ochi mari, gheare mici… Perna a mutat-o chiar Bufnița! 🦉 Voia să vadă dacă te uiți înainte să pășești. Cazul e închis, detectivule!',
-      solution: [['right'], ['right'], ['talk'], ['repeatUntil', [['ifElse', 'right', [['right']], [['ifElse', 'down', [['down']], [['fix']]]]]]]] }
+        { at: [2, 2], who: '🦊', name: 'Vulpea', dosar: 103,
+          say: 'Hei, detectivule! Ești aproape. Rezolvă ultimul dosar, apoi uită-te ce indiciu găsești.',
+          clue: 'Indiciul de mai încolo îți arată pe cine să cauți.' },
+        { at: [1, 3], who: '🐦‍⬛', name: 'Cioara', suspect: true,
+          say: 'Cra! O pană de-a mea? Bine, recunosc: eu am fost!',
+          clue: 'Am luat perna ca să-mi fac cuibul mai moale. Vin s-o dau înapoi.' },
+        { at: [2, 4], who: '🐱', name: 'Pisica', suspect: true,
+          say: 'Miau! Ghemul meu? Bine, recunosc: eu am fost!',
+          clue: 'M-am jucat cu perna toată noaptea. Vin s-o dau înapoi.' },
+        { at: [3, 3], who: '🐿️', name: 'Veverița', suspect: true,
+          say: 'O ghindă de-a mea? Bine, recunosc: eu am fost!',
+          clue: 'Am ascuns sub pernă ghindele pentru iarnă. Vin s-o dau înapoi.' }],
+      finale: {
+        feather: 'Pana 🪶 a dus-o la Cioară: și-a făcut cuibul moale cu perna Bufniței! Perna se întoarce acasă. Cazul e închis, detectivule!',
+        yarn: 'Ghemul 🧶 a dus-o la Pisică: s-a jucat cu perna toată noaptea! Perna se întoarce acasă. Cazul e închis, detectivule!',
+        acorn: 'Ghinda 🌰 a dus-o la Veveriță: își ascunsese ghindele sub pernă! Perna se întoarce acasă. Cazul e închis, detectivule!'
+      },
+      solution: [['repeat', 2, [['right']]], ['ifElse', 'has:feather', [['up'], ['repeat', 2, [['right']]], ['down']],
+        [['ifElse', 'has:yarn', [['repeat', 2, [['right']]]], [['down'], ['repeat', 2, [['right']]], ['up']]]]], ['right']] }
   ];
 
   // Dosarele detectivului (Misiunea 4): provocări care recapitulează misiunile de dinainte.
@@ -646,13 +649,11 @@
         { type: 'bug', q: 'Și programul detectivului are un bug! Atinge blocul greșit.',
           grid: [
             '#########',
-            '#S..#####',
-            '###..####',
-            '####.####',
-            '####...T#',
+            '#S...X.T#',
+            '###k#####',
             '#########'],
-          program: [['repeatUntil', [['ifElse', 'right', [['right']], [['up']]]]]],
-          wrong: [0, 'body', 0, 'else', 0], fix: { field: 'type', options: ['up', 'down', 'left', 'right'], answer: 'down' } },
+          program: [['repeat', 2, [['right']]], ['if', 'has:key', [['down'], ['up']]], ['repeat', 4, [['right']]]],
+          wrong: [1], fix: { field: 'cond', options: ['has:key', 'not:key', 'has:lamp'], answer: 'not:key' } },
         { type: 'build', dictation: true, q: 'Desenul secret al Bufniței! Desenează-l cu cel mult 5 blocuri.',
           grid: [
             '#########',
