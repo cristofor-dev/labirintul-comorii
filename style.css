@@ -880,3 +880,80 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; }
 .ch-opt { width: 100%; justify-content: flex-start; text-align: left; white-space: normal; }
 .ch-opt.right { background: #dcfce7; border-color: #22c55e; color: #166534; }
 .ch-opt.miss { background: #fee2e2; border-color: #ef4444; animation: shake .35s; }
+
+/* ===== Misiunea 6 · Inventatorul: atelierul, târgul clasei, insigna, târgul din panoul profesorului ===== */
+.atelier { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 20px; padding: 20px; max-width: 1400px; margin: 0 auto; align-items: start; }
+.at-stage { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); box-shadow: var(--sh); padding: 16px; }
+.at-side { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; }
+.at-kit-box h3 { font-size: 1rem; font-weight: 900; margin-bottom: 8px; }
+.at-kit { display: flex; flex-wrap: wrap; gap: 6px; }
+.at-piece { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: var(--r-sm); border: 2px solid var(--border); background: var(--surface-2); font-weight: 800; font-size: .85rem; cursor: pointer; }
+.at-piece .at-ico { font-size: 1.25rem; line-height: 1; }
+.at-piece.on { border-color: var(--world); background: color-mix(in srgb, var(--world) 12%, white); box-shadow: 0 0 0 3px color-mix(in srgb, var(--world) 20%, transparent); }
+.at-piece.new::after { content: 'nou'; font-size: .65rem; text-transform: uppercase; color: #fff; background: var(--world); border-radius: 999px; padding: 0 6px; }
+.at-board-wrap { display: grid; justify-items: center; gap: 6px; }
+.at-board { display: grid; gap: 2px; padding: 8px; border-radius: var(--r); background: #e7dcc4; touch-action: manipulation; max-width: 100%; }
+.at-cell { width: var(--at-cell, 44px); height: var(--at-cell, 44px); display: grid; place-items: center; border: 0; padding: 0; border-radius: 6px; background: #fffaf0; font-size: calc(var(--at-cell, 44px) * .55); line-height: 1; cursor: pointer; }
+.at-cell:hover { outline: 2px solid var(--world); }
+.at-cell.wall { background: #8b7355; }
+.at-cell.edge { background: #6b5a45; cursor: not-allowed; }
+.at-cell.edge:hover { outline: none; }
+.at-form { display: grid; gap: 12px; }
+.at-field { display: grid; gap: 4px; font-weight: 800; }
+.at-field input, .at-field select, .at-field textarea, .at-size select, .at-answer .at-opt, #at-hide-list select {
+  font: inherit; font-weight: 600; padding: 8px 10px; border-radius: var(--r-sm); border: 1.5px solid var(--border); background: var(--surface); min-width: 0;
+}
+.at-field textarea { resize: vertical; }
+.at-size { display: flex; gap: 12px; flex-wrap: wrap; }
+.at-size label { display: flex; align-items: center; gap: 6px; font-weight: 800; }
+.at-fieldset { border: 1.5px dashed var(--border); border-radius: var(--r); padding: 10px 12px; display: grid; gap: 8px; margin: 0; }
+.at-fieldset legend { font-weight: 900; padding: 0 6px; }
+.at-answers { display: grid; gap: 6px; }
+.at-answers-head { font-weight: 800; font-size: .9rem; color: var(--muted); }
+.at-answer { display: flex; align-items: center; gap: 8px; }
+.at-answer .at-opt { flex: 1; }
+#at-hide-list { display: grid; gap: 6px; }
+#at-hide-list label { display: flex; align-items: center; gap: 8px; font-weight: 700; flex-wrap: wrap; }
+.at-errors { margin: 0; padding-left: 20px; color: var(--danger); font-weight: 700; display: grid; gap: 4px; }
+.at-errors:empty { display: none; }
+.at-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.at-status { margin: 0; font-weight: 800; color: var(--muted); }
+.at-status:empty { display: none; }
+.at-status.pending { color: var(--warn); }
+.at-status.approved { color: var(--go-2); }
+.at-status.rejected { color: var(--danger); }
+@media (max-width: 960px) { .atelier { grid-template-columns: minmax(0, 1fr); padding: 16px; } }
+
+/* târgul clasei și insigna Inventator, pe ecranul Misiunii 6 */
+.fair, .badge-box { position: relative; margin-top: 22px; padding-top: 18px; border-top: 1.5px dashed var(--border); }
+.fair h3, .badge-box h3 { font-size: 1.15rem; font-weight: 900; margin-bottom: 6px; }
+.fair-note { color: var(--muted); margin: 0 0 10px; }
+.fair-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.fair-card { display: grid; gap: 6px; text-align: left; padding: 12px; border-radius: var(--r); border: 1.5px solid var(--border); background: var(--surface-2); cursor: pointer; font: inherit; }
+.fair-card:hover { border-color: var(--world); background: var(--surface); }
+.fair-card b { font-size: 1rem; overflow-wrap: anywhere; }
+.fair-card small { color: var(--muted); font-weight: 700; overflow-wrap: anywhere; }
+.fair-icons { font-size: 1.1rem; letter-spacing: 2px; }
+.fair-card.solved { border-color: #a7f3d0; background: #ecfdf5; }
+.badge-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.badge-steps li { display: flex; gap: 8px; align-items: baseline; font-weight: 700; }
+.badge-steps li.ok { color: var(--go-2); }
+.badge-steps li i { font-style: normal; }
+
+/* panoul profesorului: târgul invențiilor */
+.inventions-panel h3 { font-size: 1.15rem; font-weight: 900; margin-bottom: 14px; }
+.local-only-note { color: var(--muted); margin: 0; }
+[data-role="admin"] .local-only-note, [data-role="teacher"] .local-only-note { display: none; }
+.inventions { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.inv-card { display: grid; gap: 8px; padding: 14px; border-radius: var(--r); border: 1.5px solid var(--border); background: var(--surface-2); }
+.inv-card.pending { border-color: #fde68a; background: #fffbeb; }
+.inv-card.approved { border-color: #a7f3d0; }
+.inv-card.rejected { opacity: .75; }
+.inv-card h4 { margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
+.inv-meta { color: var(--muted); font-size: .88rem; font-weight: 700; overflow-wrap: anywhere; }
+.inv-q { margin: 0; font-size: .9rem; overflow-wrap: anywhere; }
+.inv-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.inv-mini { display: grid; gap: 1px; justify-content: start; }
+.inv-mini span { width: 20px; height: 20px; display: grid; place-items: center; font-size: 13px; line-height: 1; background: #fffaf0; border-radius: 3px; }
+.inv-mini span.wall { background: #8b7355; }
+.inventions .empty { color: var(--muted); margin: 0; }

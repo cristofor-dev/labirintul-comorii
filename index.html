@@ -20,7 +20,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=39">
+  <link rel="stylesheet" href="style.css?v=40">
 </head>
 <body>
 
@@ -145,6 +145,70 @@
     </main>
   </section>
 
+  <!-- ===== Atelierul inventatorului (Misiunea 6) ===== -->
+  <section id="screen-atelier" class="screen" hidden>
+    <header class="topbar">
+      <button id="at-back" class="btn btn-ghost" type="button">← Ateliere</button>
+      <h2 id="at-title" class="game-title"></h2>
+      <div class="who">
+        <img class="avatar-sm kid-avatar" alt="">
+        <strong class="kid-name hide-sm"></strong>
+      </div>
+    </header>
+    <main class="atelier">
+      <div class="at-stage">
+        <div class="guide">
+          <img src="assets/personaje/bufnita.png" alt="" class="guide-owl">
+          <p id="at-need" class="bubble" aria-live="polite"></p>
+        </div>
+        <div class="at-kit-box">
+          <h3>Trusa inventatorului</h3>
+          <div id="at-kit" class="at-kit" role="group" aria-label="Piesele din trusă"></div>
+        </div>
+        <div class="at-board-wrap">
+          <div id="at-board" class="at-board" aria-label="Harta invenției"></div>
+          <p class="tip">Alege o piesă din trusă, apoi atinge căsuțele hărții. Marginea rămâne zid.</p>
+        </div>
+      </div>
+      <div class="at-side">
+        <div class="code-box at-form">
+          <label class="at-field">Numele invenției
+            <input id="at-name" maxlength="40" autocomplete="off" placeholder="De exemplu: Peștera cu monede">
+          </label>
+          <div class="at-size">
+            <label>Coloane <select id="at-cols"></select></label>
+            <label>Rânduri <select id="at-rows"></select></label>
+          </div>
+          <fieldset id="at-npc" class="at-fieldset" hidden>
+            <legend>🧑 Personajul</legend>
+            <label class="at-field">Cine e <select id="at-npc-who"></select></label>
+            <label class="at-field">Numele lui <input id="at-npc-name" maxlength="24" autocomplete="off"></label>
+            <label class="at-field">Întrebarea <textarea id="at-npc-q" maxlength="120" rows="2"></textarea></label>
+            <div class="at-answers" role="group" aria-label="Răspunsurile">
+              <span class="at-answers-head">Răspunsuri (bifează-l pe cel corect)</span>
+              <label class="at-answer"><input type="radio" name="at-correct" value="0"><input class="at-opt" maxlength="40" autocomplete="off" placeholder="Răspunsul 1"></label>
+              <label class="at-answer"><input type="radio" name="at-correct" value="1"><input class="at-opt" maxlength="40" autocomplete="off" placeholder="Răspunsul 2"></label>
+              <label class="at-answer"><input type="radio" name="at-correct" value="2"><input class="at-opt" maxlength="40" autocomplete="off" placeholder="Răspunsul 3 (dacă vrei)"></label>
+            </div>
+          </fieldset>
+          <fieldset id="at-hide" class="at-fieldset" hidden>
+            <legend>❓ Ce se poate ascunde sub „?”</legend>
+            <div id="at-hide-list"></div>
+          </fieldset>
+          <label id="at-limit-row" class="at-field" hidden>Limita de blocuri
+            <input id="at-limit" type="number" min="3" max="30" step="1" inputmode="numeric">
+          </label>
+          <ul id="at-errors" class="at-errors" aria-live="polite"></ul>
+          <div class="at-actions">
+            <button id="at-test" class="btn btn-go btn-big" type="button">🧪 Testează invenția</button>
+            <button id="at-clear" class="btn btn-ghost btn-sm" type="button">Golește harta</button>
+          </div>
+          <p id="at-status" class="at-status" aria-live="polite"></p>
+        </div>
+      </div>
+    </main>
+  </section>
+
   <!-- ===== Dosarele detectivului (provocările din Misiunea 4) ===== -->
   <section id="screen-challenge" class="screen" hidden>
     <header class="topbar">
@@ -220,6 +284,11 @@
           <h3>Misiuni</h3>
           <div id="missions" class="missions"></div>
         </div>
+        <div class="panel inventions-panel">
+          <h3>Târgul invențiilor</h3>
+          <p class="local-only-note">Târgul invențiilor are nevoie de baza de date online: invențiile copiilor se strâng doar acolo.</p>
+          <div id="t-inventions" class="inventions cloud-only"></div>
+        </div>
         <div class="panel">
           <div class="teacher-tools">
             <div class="tool-group">
@@ -270,13 +339,14 @@
     </div>
   </div>
 
-  <script src="js/levels.js?v=39"></script>
-  <script src="js/engine.js?v=39"></script>
-  <script src="js/storage.js?v=39"></script>
-  <script src="js/config.js?v=39"></script>
-  <script src="js/cloud.js?v=39"></script>
-  <script src="js/editor.js?v=39"></script>
-  <script src="js/python.js?v=39"></script>
-  <script src="js/app.js?v=39"></script>
+  <script src="js/levels.js?v=40"></script>
+  <script src="js/engine.js?v=40"></script>
+  <script src="js/workshop.js?v=40"></script>
+  <script src="js/storage.js?v=40"></script>
+  <script src="js/config.js?v=40"></script>
+  <script src="js/cloud.js?v=40"></script>
+  <script src="js/editor.js?v=40"></script>
+  <script src="js/python.js?v=40"></script>
+  <script src="js/app.js?v=40"></script>
 </body>
 </html>

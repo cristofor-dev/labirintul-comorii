@@ -4,6 +4,7 @@
 -- Cheia publică din site (js/config.js) NU are acces direct la tabele (RLS fără politici).
 -- Site-ul lucrează doar prin funcțiile de mai jos:
 --   • copiii: sync_student (trimite progresul) și get_student (îl ia pe alt calculator);
+--     invention_* pentru invențiile din Misiunea 6 (salvare, târgul clasei, rezolvări);
 --   • personalul: funcțiile teacher_* și admin_*, care cer utilizator + parolă.
 --
 -- Doi tipuri de conturi:
@@ -344,6 +345,203 @@ begin
   return cnt;
 end $$;
 
+-- ===================== Misiunea 6: invențiile copiilor =====================
+-- Fiecare copil are cel mult o invenție pe atelier (nivelele 51–60). Atelierele 1–9 se salvează ca „draft”
+-- (doar pentru copil); atelierul 10 se trimite profesorului („pending”), care o aprobă sau o respinge.
+-- Invențiile aprobate apar la „Târgul clasei”, unde colegii din aceeași clasă le pot juca.
+-- class_id = clasa autorului la ultima salvare; târgul folosește clasa lui de acum (din students).
+
+create table if not exists public.inventions (
+  id         serial primary key,
+  author     text not null references public.students (name) on delete cascade on update cascade,
+  class_id   int references public.classes (id) on delete set null,
+  workshop   int  not null check (workshop between 51 and 60),
+  title      text not null check (length(btrim(title)) between 1 and 40),
+  data       jsonb not null check (length(data::text) <= 6000),
+  status     text not null default 'draft' check (status in ('draft', 'pending', 'approved', 'rejected')),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (author, workshop)
+);
+
+-- cine a rezolvat invenția cui (un copil o singură dată pe invenție)
+create table if not exists public.invention_solves (
+  invention_id int  not null references public.inventions (id) on delete cascade,
+  solver       text not null references public.students (name) on delete cascade on update cascade,
+  solved_at    timestamptz not null default now(),
+  primary key (invention_id, solver)
+);
+
+alter table public.inventions       enable row level security;
+alter table public.invention_solves enable row level security;
+revoke all on public.inventions, public.invention_solves from anon, authenticated;
+
+-- Verifică o invenție trimisă din site: doar câmpurile cunoscute, cu lungimile din js/workshop.js.
+-- Harta: 4–8 rânduri a câte 5–10 piese din trusă. Personajul: nume ≤ 24, întrebare ≤ 120, 2–3 răspunsuri ≤ 40.
+create or replace function public.invention_check(p_data jsonb)
+returns void language plpgsql immutable set search_path = public as $$
+declare
+  g jsonb := p_data->'grid';
+  n jsonb := p_data->'npc';
+  o jsonb;
+  w int;
+begin
+  if p_data is null or jsonb_typeof(p_data) <> 'object' or g is null or jsonb_typeof(g) <> 'array' then
+    raise exception 'Invenție fără hartă.' using errcode = '22023';
+  end if;
+  if length(btrim(coalesce(p_data->>'title', ''))) not between 1 and 40 then
+    raise exception 'Numele invenției trebuie să aibă 1–40 de litere.' using errcode = '22023';
+  end if;
+  if jsonb_array_length(g) not between 4 and 8 then
+    raise exception 'Harta trebuie să aibă 4–8 rânduri.' using errcode = '22023';
+  end if;
+  w := length(g->>0);
+  if w not between 5 and 10 or exists (
+       select 1 from jsonb_array_elements(g) r
+       where jsonb_typeof(r) <> 'string' or length(r #>> '{}') <> w or (r #>> '{}') !~ '^[.#STPMLABKUOI<>^vCN?kXld]+$') then
+    raise exception 'Harta are rânduri greșite.' using errcode = '22023';
+  end if;
+  if p_data ? 'hide' and p_data->'hide' <> 'null'::jsonb and (jsonb_typeof(p_data->'hide') <> 'array'
+       or jsonb_array_length(p_data->'hide') > 2
+       or exists (select 1 from jsonb_array_elements_text(p_data->'hide') h where h not in ('k', 'l', '.'))) then
+    raise exception 'Căsuțele „?” sunt greșite.' using errcode = '22023';
+  end if;
+  if p_data->'limit' is not null and p_data->'limit' <> 'null'::jsonb and (jsonb_typeof(p_data->'limit') <> 'number'
+       or (p_data->>'limit')::numeric not in (select generate_series(3, 30))) then
+    raise exception 'Limita de blocuri trebuie să fie între 3 și 30.' using errcode = '22023';
+  end if;
+  if n is not null and n <> 'null'::jsonb then
+    o := n->'options';
+    if jsonb_typeof(n) <> 'object'
+       or length(btrim(coalesce(n->>'name', ''))) not between 1 and 24
+       or length(btrim(coalesce(n->>'q', ''))) not between 1 and 120
+       or length(coalesce(n->>'who', '')) > 8
+       or o is null or jsonb_typeof(o) <> 'array' or jsonb_array_length(o) not between 2 and 3
+       or exists (select 1 from jsonb_array_elements(o) x where jsonb_typeof(x) <> 'string' or length(btrim(x #>> '{}')) not between 1 and 40)
+       or jsonb_typeof(n->'answer') <> 'number' or (n->>'answer')::numeric not in (select generate_series(0, jsonb_array_length(o) - 1)) then
+      raise exception 'Personajul are texte greșite sau prea lungi.' using errcode = '22023';
+    end if;
+  end if;
+end $$;
+
+-- Copilul își salvează invenția (una pe atelier). O invenție schimbată la atelierul 10 se trimite din nou
+-- profesorului („pending”), chiar dacă fusese aprobată. Rezolvările colegilor rămân.
+create or replace function public.invention_save(p_name text, p_workshop int, p_data jsonb)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare
+  st text := case when p_workshop = 60 then 'pending' else 'draft' end;
+  cls int;
+  r public.inventions;
+begin
+  if p_workshop not between 51 and 60 then raise exception 'Atelier necunoscut.' using errcode = '22023'; end if;
+  perform public.invention_check(p_data);
+  insert into public.students (name) values (p_name) on conflict (name) do nothing;
+  select class_id into cls from public.students where name = p_name;
+  insert into public.inventions as i (author, class_id, workshop, title, data, status)
+  values (p_name, cls, p_workshop, btrim(p_data->>'title'), p_data, st)
+  on conflict (author, workshop) do update set
+    class_id = excluded.class_id, title = excluded.title, data = excluded.data,
+    status = excluded.status, updated_at = now()
+  returning * into r;
+  return jsonb_build_object('id', r.id, 'status', r.status);
+end $$;
+
+-- Târgul clasei: invențiile aprobate ale colegilor din aceeași clasă (fără ale copilului).
+create or replace function public.invention_fair(p_name text)
+returns jsonb language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_agg(jsonb_build_object(
+      'id', i.id, 'author', i.author, 'title', i.title, 'data', i.data,
+      'solved', exists (select 1 from public.invention_solves v where v.invention_id = i.id and v.solver = p_name))
+    order by i.updated_at desc), '[]'::jsonb)
+  from public.inventions i
+  join public.students a on a.name = i.author
+  join public.students me on me.name = p_name
+  where i.workshop = 60 and i.status = 'approved' and i.author <> p_name
+    and a.class_id is not distinct from me.class_id
+$$;
+
+-- Copilul a rezolvat invenția unui coleg (doar una aprobată, din clasa lui, care nu e a lui).
+create or replace function public.invention_solve(p_name text, p_id int)
+returns boolean language plpgsql security definer set search_path = public as $$
+begin
+  if not exists (
+    select 1 from public.inventions i
+    join public.students a on a.name = i.author
+    join public.students me on me.name = p_name
+    where i.id = p_id and i.workshop = 60 and i.status = 'approved' and i.author <> p_name
+      and a.class_id is not distinct from me.class_id) then
+    return false;
+  end if;
+  insert into public.invention_solves (invention_id, solver) values (p_id, p_name) on conflict do nothing;
+  return true;
+end $$;
+
+-- Invențiile copilului, cu starea și câți colegi le-au rezolvat, plus câte invenții ale colegilor a rezolvat el.
+create or replace function public.invention_mine(p_name text)
+returns jsonb language sql stable security definer set search_path = public as $$
+  select jsonb_build_object(
+    'inventions', coalesce((select jsonb_agg(jsonb_build_object(
+        'id', i.id, 'workshop', i.workshop, 'title', i.title, 'data', i.data, 'status', i.status,
+        'solvers', (select count(*) from public.invention_solves v where v.invention_id = i.id),
+        'updated', i.updated_at) order by i.workshop)
+      from public.inventions i where i.author = p_name), '[]'::jsonb),
+    'solved', (select count(*) from public.invention_solves v where v.solver = p_name))
+$$;
+
+-- Profesorul: invențiile trimise la târg (atelierul 10) din clasele lui.
+create or replace function public.staff_inventions(p_user text, p_password text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare
+  tid int := public.staff_check(p_user, p_password);
+begin
+  return coalesce((select jsonb_agg(jsonb_build_object(
+      'id', i.id, 'author', i.author, 'classId', s.class_id, 'title', i.title, 'data', i.data,
+      'status', i.status, 'updated', i.updated_at,
+      'solvers', (select count(*) from public.invention_solves v where v.invention_id = i.id))
+    order by (i.status = 'pending') desc, i.updated_at desc)
+    from public.inventions i join public.students s on s.name = i.author
+    where i.workshop = 60 and i.status <> 'draft' and public.staff_can_see(tid, s.class_id)), '[]'::jsonb);
+end $$;
+
+create or replace function public.staff_invention_status(p_user text, p_password text, p_id int, p_status text)
+returns void language plpgsql security definer set search_path = public as $$
+declare
+  tid int := public.staff_check(p_user, p_password);
+begin
+  if p_status not in ('approved', 'rejected', 'pending') then
+    raise exception 'Stare necunoscută.' using errcode = '22023';
+  end if;
+  update public.inventions i set status = p_status, updated_at = now()
+  from public.students s
+  where i.id = p_id and i.workshop = 60 and s.name = i.author and public.staff_can_see(tid, s.class_id);
+  if not found then raise exception 'Invenția nu există sau nu e într-o clasă a ta.' using errcode = '42501'; end if;
+end $$;
+
+-- Profesorul corectează textele (numele invenției, al personajului, întrebarea și răspunsurile).
+-- Harta și răspunsul corect rămân ale copilului.
+create or replace function public.staff_invention_edit(p_user text, p_password text, p_id int,
+  p_title text, p_npc_name text, p_question text, p_options text[])
+returns void language plpgsql security definer set search_path = public as $$
+declare
+  tid int := public.staff_check(p_user, p_password);
+  d jsonb;
+begin
+  select i.data into d from public.inventions i join public.students s on s.name = i.author
+  where i.id = p_id and i.workshop = 60 and public.staff_can_see(tid, s.class_id);
+  if d is null then raise exception 'Invenția nu există sau nu e într-o clasă a ta.' using errcode = '42501'; end if;
+  d := jsonb_set(d, '{title}', to_jsonb(btrim(coalesce(p_title, ''))));
+  if d->'npc' is not null and d->'npc' <> 'null'::jsonb then
+    if coalesce(array_length(p_options, 1), 0) <> jsonb_array_length(d->'npc'->'options') then
+      raise exception 'Numărul de răspunsuri nu se schimbă.' using errcode = '22023';
+    end if;
+    d := jsonb_set(d, '{npc,name}', to_jsonb(btrim(coalesce(p_npc_name, ''))));
+    d := jsonb_set(d, '{npc,q}', to_jsonb(btrim(coalesce(p_question, ''))));
+    d := jsonb_set(d, '{npc,options}', (select jsonb_agg(btrim(x)) from unnest(p_options) x));
+  end if;
+  perform public.invention_check(d);
+  update public.inventions set data = d, title = d->>'title', updated_at = now() where id = p_id;
+end $$;
+
 -- ===================== Drepturi =====================
 
 revoke all on function
@@ -356,7 +554,10 @@ revoke all on function
   public.admin_save_teacher(text, text, int, text, text), public.admin_delete_teacher(text, text, int),
   public.admin_set_class_teachers(text, text, int, int[]), public.admin_set_student_class(text, text, text[], int),
   public.admin_add_students(text, text, text[], int),
-  public.class_worlds(int, text[]), public.join_class_worlds(text[], int)
+  public.class_worlds(int, text[]), public.join_class_worlds(text[], int),
+  public.invention_check(jsonb), public.invention_save(text, int, jsonb), public.invention_fair(text),
+  public.invention_solve(text, int), public.invention_mine(text), public.staff_inventions(text, text),
+  public.staff_invention_status(text, text, int, text), public.staff_invention_edit(text, text, int, text, text, text, text[])
 from public, anon, authenticated;
 
 grant execute on function
@@ -366,5 +567,8 @@ grant execute on function
   public.admin_save_class(text, text, int, text), public.admin_delete_class(text, text, int),
   public.admin_save_teacher(text, text, int, text, text), public.admin_delete_teacher(text, text, int),
   public.admin_set_class_teachers(text, text, int, int[]), public.admin_set_student_class(text, text, text[], int),
-  public.admin_add_students(text, text, text[], int)
+  public.admin_add_students(text, text, text[], int),
+  public.invention_save(text, int, jsonb), public.invention_fair(text), public.invention_solve(text, int),
+  public.invention_mine(text), public.staff_inventions(text, text),
+  public.staff_invention_status(text, text, int, text), public.staff_invention_edit(text, text, int, text, text, text, text[])
 to anon, authenticated;

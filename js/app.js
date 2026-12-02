@@ -489,15 +489,17 @@
       b.type = 'button';
       b.className = 'level-btn' + (prog ? ' done' : '') + (unlocked ? '' : ' locked') + (isNext ? ' next' : '');
       b.disabled = !unlocked;
-      b.innerHTML = '<span class="lvl-num">' + (unlocked ? levelNo(l) : '🔒') + '</span>' +
+      // atelierele inventatorului au numărul lor (1–10), nu poziția din lista nivelelor
+      b.innerHTML = '<span class="lvl-num">' + (unlocked ? (l.workshop || levelNo(l)) : '🔒') + '</span>' +
         '<span class="lvl-name">' + l.name + '</span>' +
         (l.icon ? '<span class="lvl-icon" title="Surpriza nivelului">' + l.icon + '</span>' : '') +
         '<span class="lvl-stars">' + starsHtml(prog ? prog.stars : 0) + '</span>' +
         (isNext ? '<span class="lvl-tag">Joacă</span>' : '');
-      b.addEventListener('click', function () { openLevel(l); });
+      b.addEventListener('click', function () { if (l.workshop) openAtelier(l.workshop); else openLevel(l); });
       grid.appendChild(b);
     });
     box.appendChild(sec);
+    if (w.id === INVENTOR_WORLD) renderInventor(sec);
   }
 
   $('map-change-avatar').addEventListener('click', showAvatar);
@@ -631,11 +633,15 @@
     game = { level: level, mapIndex: 0, map: null, editor: null, run: null, round: round, solved: {}, lastVariant: null, forceVariant: null };
     mapWorld = level.world; // „← Hartă” din joc te duce înapoi la misiunea nivelului
     var world = worldById(level.world);
-    $('game-title').textContent = 'Nivelul ' + levelNo(level) + ' · ' + level.name;
+    // invențiile (Misiunea 6): numele le-a scris un copil, așa că merg doar prin textContent
+    $('game-title').textContent = level.invention
+      ? (level.fair ? 'Târgul clasei · ' : 'Atelierul ' + level.workshop + ' · ') + level.name
+      : 'Nivelul ' + levelNo(level) + ' · ' + level.name;
+    $('game-back').textContent = level.invention && !level.fair ? '← Atelier' : '← Nivele';
     document.documentElement.style.setProperty('--world', world.color);
     var first = LEVELS.filter(function (l) { return l.world === level.world; })[0] === level;
     setGuide((first ? world.intro + ' ' : '') + levelHint());
-    $('btn-solution').hidden = !preview;
+    $('btn-solution').hidden = !preview || !level.solution; // invențiile nu au soluție gata făcută
 
     setPythonVisible(false); // la fiecare nivel codul Python pornește ascuns
     makeEditor(round === 1 ? [level.round1] : level.blocks, round === 1 ? 1 : level.maxBlocks, round === 1 ? [] : saved);
@@ -916,7 +922,14 @@
     qsa('#board .cell.npc').forEach(function (cell) {
       var rc = cell.dataset.rc.split(',').map(Number);
       var n = npcAt(rc[0], rc[1]);
-      cell.innerHTML = '<span class="tile">' + (n ? n.who : '🧑') + '</span>';
+      // la invenții, personajul vine de la un copil: doar figurile din listă, puse ca text
+      var who = n ? n.who : '🧑';
+      if (game.level.invention && !Workshop.NPC_WHO.some(function (x) { return x.who === who; })) who = '🧑';
+      var tile = document.createElement('span');
+      tile.className = 'tile';
+      tile.textContent = who;
+      cell.innerHTML = '';
+      cell.appendChild(tile);
       if (n) cell.title = n.name;
     });
   }
@@ -1458,7 +1471,9 @@
       var prog = game.editor.getProgram();
       var unlucky = unluckyVariant(prog);
       if (unlucky) {
-        var luck = 'Un detectiv nu se bazează pe noroc! 🔍 Căsuțele „?” pot ascunde și altceva.';
+        var luck = game.level.invention
+          ? 'Un inventator nu se bazează pe noroc! 💡 Căsuțele „?” pot ascunde și altceva, iar programul trebuie să meargă oricum.'
+          : 'Un detectiv nu se bazează pe noroc! 🔍 Căsuțele „?” pot ascunde și altceva.';
         setGuide(luck, 'warn');
         game.forceVariant = unlucky;
         setTimeout(function () {
@@ -1476,7 +1491,7 @@
         }, 1100);
         return;
       }
-      levelWon(st);
+      if (game.level.invention) inventionWon(); else levelWon(st);
       return;
     }
     // în Misiunea 2 copilul urmărește personajul și își dă seama singur unde a greșit;
@@ -1642,6 +1657,527 @@
     });
   }
 
+  // ================= Misiunea 6 · Inventatorul =================
+  // Atelierele (nivelele 51–60): copilul își desenează harta, o testează scriind programul,
+  // iar invenția de la atelierul 10 merge la profesor și, aprobată, la târgul clasei.
+  // Tot ce scriu copiii (nume, întrebări, răspunsuri) se afișează doar prin textContent sau esc.
+  var INVENTOR_WORLD = 6;
+  var FAIR_OFFLINE = 'Târgul are nevoie de internet. Când ești conectat, aici apar invențiile colegilor.';
+  var STATUS_TEXT = {
+    pending: 'Trimisă profesorului pentru aprobare ⏳',
+    approved: 'Aprobată! Invenția ta e la târgul clasei 🎪',
+    rejected: 'Profesorul te roagă să mai lucrezi la ea. Schimb-o și testeaz-o din nou.',
+    unsent: 'Încă n-a ajuns la profesor: e nevoie de internet. Testeaz-o din nou când ești conectat.'
+  };
+  var atelier = null; // { n, inv, piece } cât timp e deschis un atelier
+
+  function inventorState() {
+    if (!profile.inventions) profile.inventions = {}; // invențiile terminate, pe ateliere
+    if (!profile.atelierDrafts) profile.atelierDrafts = {}; // ce desenează copilul acum
+    if (!profile.fairSolved) profile.fairSolved = []; // invențiile colegilor rezolvate (id-uri)
+  }
+
+  function workshopLevel(n) { return LEVELS.filter(function (l) { return l.workshop === n; })[0] || null; }
+
+  // aceeași invenție (fără programul de test): nu o mai trimitem încă o dată
+  function sameInvention(a, b) {
+    function key(x) { var c = clone(x || {}); delete c.solution; return JSON.stringify(c); }
+    return !!a && !!b && key(a) === key(b);
+  }
+
+  // iconițele pieselor folosite pe o hartă (pentru cartonașele de la târg)
+  function pieceIcons(grid, max) {
+    var seen = {}, out = [];
+    (grid || []).join('').split('').forEach(function (ch) {
+      if (seen[ch] || '.#ST'.indexOf(ch) >= 0) return;
+      seen[ch] = 1;
+      var p = Workshop.piece(ch);
+      if (p) out.push(p.icon);
+    });
+    return out.slice(0, max || 8).join('');
+  }
+
+  // ---------- Pe ecranul misiunii: insigna și târgul clasei ----------
+  function renderInventor(sec) {
+    inventorState();
+    var p = profile;
+
+    var badge = document.createElement('div');
+    badge.className = 'badge-box';
+    badge.innerHTML = '<h3>🏅 Insigna Inventator</h3><ul class="badge-steps"></ul>';
+    sec.appendChild(badge);
+
+    var fair = document.createElement('div');
+    fair.className = 'fair';
+    fair.innerHTML = '<h3>🎪 Târgul clasei</h3><p class="fair-note"></p><div class="fair-list"></div>';
+    sec.appendChild(fair);
+    var note = fair.querySelector('.fair-note'), list = fair.querySelector('.fair-list');
+
+    drawBadge(badge.querySelector('ul'));
+    if (preview) {
+      note.textContent = 'Aici copiii văd invențiile aprobate ale colegilor de clasă. În previzualizare, târgul nu se încarcă.';
+      return;
+    }
+    if (!Cloud.enabled) { note.textContent = FAIR_OFFLINE; return; }
+    note.textContent = 'Se încarcă invențiile colegilor…';
+
+    Cloud.inventions.mine(p.name).then(function (mine) {
+      if (p !== profile || !mine) return;
+      restoreInventions(mine);
+      if (sec.isConnected) drawBadge(badge.querySelector('ul'));
+    }, function () { /* fără internet rămân datele din browser */ });
+
+    Cloud.inventions.fair(p.name).then(function (items) {
+      if (p !== profile || !sec.isConnected) return;
+      items = Array.isArray(items) ? items : [];
+      var shown = 0;
+      items.forEach(function (it) {
+        var inv = Workshop.sanitize(it.data, Workshop.COUNT);
+        if (!inv) return; // ceva nepotrivit venit de pe server: nu-l arătăm
+        list.appendChild(fairCard(it, inv));
+        shown++;
+      });
+      note.textContent = shown
+        ? 'Invențiile colegilor, aprobate de profesor. Alege una și găsește drumul spre comoară!'
+        : 'Încă nu e nicio invenție a colegilor la târg. Revino mai târziu!';
+    }, function () {
+      if (sec.isConnected) note.textContent = FAIR_OFFLINE;
+    });
+  }
+
+  function fairCard(it, inv) {
+    var solved = !!it.solved || profile.fairSolved.indexOf(it.id) >= 0;
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'fair-card' + (solved ? ' solved' : '');
+    var title = document.createElement('b');
+    title.textContent = inv.title;
+    var who = document.createElement('small');
+    who.textContent = 'de ' + Workshop.clean(it.author, 40) + (solved ? ' · rezolvată ✓' : '');
+    var icons = document.createElement('span');
+    icons.className = 'fair-icons';
+    icons.setAttribute('aria-hidden', 'true');
+    icons.textContent = pieceIcons(inv.grid);
+    b.appendChild(title);
+    b.appendChild(who);
+    b.appendChild(icons);
+    b.addEventListener('click', function () {
+      openLevel(Workshop.buildLevel(inv, { id: 'fair' + it.id, fair: true, author: it.author, fairId: it.id }));
+    });
+    return b;
+  }
+
+  // ce știe serverul despre invențiile copilului (de pe alt calculator sau aprobate între timp)
+  function restoreInventions(mine) {
+    var changed = false;
+    (mine.inventions || []).forEach(function (it) {
+      var n = Workshop.numberOf(it.workshop);
+      if (!n) return;
+      if (n === Workshop.COUNT) {
+        if (profile.inventionStatus !== it.status) { profile.inventionStatus = it.status; changed = true; }
+        var solvers = Number(it.solvers) || 0;
+        if (profile.inventionSolvers !== solvers) { profile.inventionSolvers = solvers; changed = true; }
+      }
+      if (!profile.inventions[n]) {
+        var inv = Workshop.sanitize(it.data, n);
+        if (inv) { profile.inventions[n] = Workshop.pack(n, inv, null); changed = true; }
+      }
+    });
+    var solved = Number(mine.solved) || 0;
+    if ((profile.fairSolvedOnline || 0) !== solved) { profile.fairSolvedOnline = solved; changed = true; }
+    if (changed) save();
+  }
+
+  // Insigna Inventator: trei condiții, fiecare cu starea ei; felicitarea apare o singură dată.
+  function drawBadge(ul) {
+    var steps = [
+      { ok: !!profile.progress[Workshop.idOf(Workshop.COUNT)], text: 'Termini atelierul 10 (invenția pentru târg).' },
+      { ok: (profile.inventionSolvers || 0) > 0, text: 'Un coleg îți rezolvă invenția la târg.' },
+      { ok: profile.fairSolved.length > 0 || (profile.fairSolvedOnline || 0) > 0, text: 'Rezolvi invenția unui coleg.' }
+    ];
+    ul.innerHTML = '';
+    steps.forEach(function (s) {
+      var li = document.createElement('li');
+      li.className = s.ok ? 'ok' : '';
+      var mark = document.createElement('i');
+      mark.textContent = s.ok ? '✅' : '⬜';
+      li.appendChild(mark);
+      li.appendChild(document.createTextNode(s.text));
+      ul.appendChild(li);
+    });
+    var all = steps.every(function (s) { return s.ok; });
+    if (all && !profile.inventorBadge && !preview) {
+      profile.inventorBadge = new Date().toISOString();
+      save();
+      showModal({
+        art: '<div class="modal-chest modal-emoji" aria-hidden="true">🏅</div>',
+        title: 'Insigna Inventator e a ta!',
+        body: '<p>Ai construit o invenție, colegii au rezolvat-o, iar tu ai rezolvat-o pe a lor. Ești un adevărat Inventator! 💡</p>',
+        actions: [{ label: 'Super!' }]
+      });
+    }
+  }
+
+  // ---------- Ecranul atelierului ----------
+  function atelierDraft(n) {
+    var d = profile.atelierDrafts[n] || profile.inventions[n];
+    var inv = d && Array.isArray(d.grid) ? clone(d) : null;
+    if (!inv) {
+      var g = Workshop.emptyGrid(7, 5);
+      g = Workshop.setCell(g, 2, 1, 'S');
+      g = Workshop.setCell(g, 2, 5, 'T');
+      inv = { title: '', grid: g, npc: null, hide: [], limit: null };
+    }
+    inv.workshop = n;
+    if (!Array.isArray(inv.hide)) inv.hide = [];
+    return inv;
+  }
+
+  function openAtelier(n) {
+    stopRun();
+    inventorState();
+    var w = Workshop.info(n);
+    if (!w) return;
+    var fresh = Workshop.kit(n).filter(function (p) { return p.n === n && p.ch !== '.'; })[0];
+    atelier = { n: n, inv: atelierDraft(n), piece: fresh ? fresh.ch : '#' };
+    mapWorld = INVENTOR_WORLD;
+    document.documentElement.style.setProperty('--world', worldById(INVENTOR_WORLD).color);
+    $('at-title').textContent = 'Atelierul ' + n + ' · ' + w.name;
+    setNeed((n === 1 && !profile.progress[Workshop.idOf(1)] ? worldById(INVENTOR_WORLD).intro + ' ' : '') + w.need);
+    $('at-errors').innerHTML = '';
+    fillAtelierForm();
+    renderKit();
+    show('screen-atelier'); // întâi afișăm ecranul, ca harta să-și poată măsura lățimea
+    renderAtelier();
+  }
+
+  function setNeed(text, mood) {
+    var b = $('at-need');
+    b.textContent = text;
+    b.className = 'bubble' + (mood ? ' ' + mood : '');
+  }
+
+  function storeDraft() {
+    profile.atelierDrafts[atelier.n] = clone(atelier.inv);
+    save();
+  }
+
+  function renderKit() {
+    var box = $('at-kit');
+    box.innerHTML = '';
+    Workshop.kit(atelier.n).forEach(function (p) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'at-piece' + (p.ch === atelier.piece ? ' on' : '') + (p.n === atelier.n && p.ch !== '.' ? ' new' : '');
+      b.setAttribute('aria-pressed', p.ch === atelier.piece ? 'true' : 'false');
+      var ico = document.createElement('span');
+      ico.className = 'at-ico';
+      ico.setAttribute('aria-hidden', 'true');
+      ico.textContent = p.icon;
+      b.appendChild(ico);
+      b.appendChild(document.createTextNode(p.name));
+      b.addEventListener('click', function () { atelier.piece = p.ch; renderKit(); });
+      box.appendChild(b);
+    });
+  }
+
+  function renderAtelier() {
+    renderAtelierBoard();
+    renderAtelierExtras();
+    renderAtelierStatus();
+  }
+
+  function renderAtelierBoard() {
+    var g = atelier.inv.grid, rows = g.length, cols = g[0].length;
+    var board = $('at-board');
+    board.innerHTML = ''; // tabla veche nu trebuie să lățească ce măsurăm
+    var room = board.parentNode.clientWidth - 24;
+    var size = Math.max(28, Math.min(52, Math.floor(room / cols) - 2));
+    board.style.setProperty('--at-cell', size + 'px');
+    board.style.gridTemplateColumns = 'repeat(' + cols + ', var(--at-cell))';
+    for (var r = 0; r < rows; r++) {
+      for (var c = 0; c < cols; c++) {
+        var ch = g[r][c];
+        var edge = r === 0 || c === 0 || r === rows - 1 || c === cols - 1;
+        var p = Workshop.piece(ch);
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'at-cell' + (ch === '#' ? ' wall' : '') + (edge ? ' edge' : '');
+        b.disabled = edge;
+        b.textContent = ch === '#' || ch === '.' || !p ? '' : p.icon;
+        b.setAttribute('aria-label', (p ? p.name : 'Gol') + ', rândul ' + (r + 1) + ', coloana ' + (c + 1));
+        if (!edge) b.addEventListener('click', paintCell.bind(null, r, c));
+        board.appendChild(b);
+      }
+    }
+  }
+
+  // piesa aleasă se pune pe căsuță; aceeași piesă încă o dată o șterge
+  function paintCell(r, c) {
+    var g = atelier.inv.grid;
+    var ch = g[r][c] === atelier.piece && atelier.piece !== '.' ? '.' : atelier.piece;
+    atelier.inv.grid = Workshop.setCell(g, r, c, ch);
+    $('at-errors').innerHTML = '';
+    storeDraft();
+    renderAtelier();
+  }
+
+  // valorile din formular, la deschiderea atelierului
+  function fillAtelierForm() {
+    var inv = atelier.inv, n = atelier.n;
+    $('at-name').value = inv.title || '';
+    $('at-cols').value = String(inv.grid[0].length);
+    $('at-rows').value = String(inv.grid.length);
+    var npc = inv.npc || {};
+    $('at-npc-who').value = npc.who || Workshop.NPC_WHO[0].who;
+    $('at-npc-name').value = npc.name || '';
+    $('at-npc-q').value = npc.q || '';
+    var opts = qsa('#at-npc .at-opt');
+    opts.forEach(function (o, i) { o.value = (npc.options || [])[i] || ''; });
+    qsa('#at-npc input[name="at-correct"]').forEach(function (x, i) { x.checked = npc.answer === i; });
+    $('at-limit').value = inv.limit != null ? String(inv.limit) : '';
+    $('at-limit-row').hidden = !Workshop.usesLimit(n);
+    $('at-limit').placeholder = n === Workshop.COUNT ? 'fără limită' : '';
+  }
+
+  // personajul, căsuțele „?” și limita apar doar când e nevoie de ele
+  function renderAtelierExtras() {
+    var inv = atelier.inv;
+    var hasNpc = Workshop.count(inv.grid, 'N') > 0;
+    $('at-npc').hidden = !hasNpc;
+    if (hasNpc) readNpc();
+    var hidden = Workshop.count(inv.grid, '?');
+    $('at-hide').hidden = !hidden;
+    var list = $('at-hide-list');
+    list.innerHTML = '';
+    for (var i = 0; i < Math.min(hidden, Workshop.LIMITS.maxHidden); i++) {
+      var label = document.createElement('label');
+      label.className = 'at-field';
+      label.appendChild(document.createTextNode('Căsuța „?” numărul ' + (i + 1)));
+      var sel = document.createElement('select');
+      [['', 'Alege…'], ['k', '🔑 cheia (pentru ușă)'], ['l', '🔦 lanterna (pentru pivniță)']].forEach(function (o) {
+        var opt = document.createElement('option');
+        opt.value = o[0];
+        opt.textContent = o[1];
+        sel.appendChild(opt);
+      });
+      sel.value = inv.hide[i] === 'k' || inv.hide[i] === 'l' ? inv.hide[i] : '';
+      sel.addEventListener('change', (function (idx, s) {
+        return function () { atelier.inv.hide[idx] = s.value || '.'; storeDraft(); };
+      })(i, sel));
+      label.appendChild(sel);
+      list.appendChild(label);
+    }
+  }
+
+  function renderAtelierStatus() {
+    var n = atelier.n, el = $('at-status');
+    var st = n === Workshop.COUNT && profile.progress[Workshop.idOf(n)] ? profile.inventionStatus : null;
+    el.className = 'at-status' + (st ? ' ' + st : '');
+    if (preview) el.textContent = 'Previzualizare: poți testa atelierul, dar nu se salvează nimic.';
+    else if (st && STATUS_TEXT[st]) el.textContent = STATUS_TEXT[st];
+    else el.textContent = profile.progress[Workshop.idOf(n)] ? 'Atelier terminat ✓ Poți să-ți îmbunătățești invenția oricând.' : '';
+  }
+
+  // personajul din formular → invenție (răspunsurile goale nu se pun; cel bifat rămâne cel corect)
+  function readNpc() {
+    var raw = qsa('#at-npc .at-opt').map(function (o) { return o.value; });
+    var pick = qsa('#at-npc input[name="at-correct"]').filter(function (x) { return x.checked; })[0];
+    var options = [], answer = -1;
+    raw.forEach(function (o, i) {
+      if (!Workshop.clean(o, 1000)) return;
+      if (pick && Number(pick.value) === i) answer = options.length;
+      options.push(o);
+    });
+    atelier.inv.npc = { who: $('at-npc-who').value, name: $('at-npc-name').value, q: $('at-npc-q').value, options: options, answer: answer };
+  }
+
+  function readLimit() {
+    var v = $('at-limit').value.trim();
+    atelier.inv.limit = v === '' ? null : Number(v);
+  }
+
+  // listele de mărimi și personaje se fac o singură dată
+  (function initAtelierForm() {
+    var L = Workshop.LIMITS;
+    function fill(sel, from, to) {
+      for (var i = from; i <= to; i++) {
+        var o = document.createElement('option');
+        o.value = String(i);
+        o.textContent = String(i);
+        sel.appendChild(o);
+      }
+    }
+    fill($('at-cols'), L.minCols, L.maxCols);
+    fill($('at-rows'), L.minRows, L.maxRows);
+    Workshop.NPC_WHO.forEach(function (x) {
+      var o = document.createElement('option');
+      o.value = x.who;
+      o.textContent = x.who + ' ' + x.name;
+      $('at-npc-who').appendChild(o);
+    });
+  })();
+
+  $('at-name').addEventListener('input', function () { atelier.inv.title = this.value; storeDraft(); });
+  ['at-cols', 'at-rows'].forEach(function (id) {
+    $(id).addEventListener('change', function () {
+      atelier.inv.grid = Workshop.resize(atelier.inv.grid, Number($('at-cols').value), Number($('at-rows').value));
+      storeDraft();
+      renderAtelier();
+    });
+  });
+  $('at-npc').addEventListener('input', function () { readNpc(); storeDraft(); });
+  $('at-npc').addEventListener('change', function () { readNpc(); storeDraft(); });
+  $('at-limit').addEventListener('input', function () { readLimit(); storeDraft(); });
+
+  $('at-back').addEventListener('click', function () {
+    atelier = null;
+    mapWorld = INVENTOR_WORLD;
+    showMap();
+  });
+
+  $('at-clear').addEventListener('click', function () {
+    showModal({
+      title: 'Golești harta?',
+      body: '<p>Rămân doar startul 🏁 și comoara 💰. Numele și celelalte câmpuri nu se schimbă.</p>',
+      actions: [{ label: 'Nu', cls: 'btn-ghost' }, { label: 'Da, golește', cls: 'btn-danger', onClick: function () {
+        var g = atelier.inv.grid;
+        var fresh = Workshop.emptyGrid(g[0].length, g.length);
+        fresh = Workshop.setCell(fresh, 1, 1, 'S');
+        fresh = Workshop.setCell(fresh, g.length - 2, g[0].length - 2, 'T');
+        atelier.inv.grid = fresh;
+        atelier.inv.hide = [];
+        storeDraft();
+        renderAtelier();
+      } }]
+    });
+  });
+
+  $('at-test').addEventListener('click', function () {
+    var inv = atelier.inv;
+    inv.title = $('at-name').value;
+    if (Workshop.count(inv.grid, 'N')) readNpc(); else inv.npc = null;
+    if (Workshop.usesLimit(atelier.n)) readLimit(); else inv.limit = null;
+    storeDraft();
+    var errs = Workshop.validate(atelier.n, inv);
+    var ul = $('at-errors');
+    ul.innerHTML = '';
+    errs.forEach(function (e) {
+      var li = document.createElement('li');
+      li.textContent = e;
+      ul.appendChild(li);
+    });
+    if (errs.length) {
+      setNeed('Aproape gata! Mai sunt câteva lucruri de pus la punct înainte de test.', 'warn');
+      return;
+    }
+    var test = clone(inv);
+    test.workshop = atelier.n;
+    openLevel(Workshop.buildLevel(test));
+  });
+
+  window.addEventListener('resize', function () {
+    if (atelier && !$('screen-atelier').hidden) renderAtelierBoard();
+  });
+
+  // ---------- După ce programul a ajuns la comoară pe toate variantele ----------
+  function inventionWon() {
+    var level = game.level, n = level.workshop, inv = level.invention;
+    var prog = game.editor.getProgram();
+    setGuide('Ai găsit comoara! 🎉', 'good');
+    if (level.fair) { fairWon(level); return; }
+
+    var lost = Workshop.losingVariant(inv, prog);
+    var missing = lost !== null ? 'Programul nu merge orice ar fi sub căsuțele „?”.' : Workshop.condition(n, inv, prog);
+    var back = { label: 'Înapoi la atelier', cls: 'btn-primary', onClick: function () { openAtelier(n); } };
+    if (missing) {
+      setGuide(missing, 'warn');
+      var why = document.createElement('p');
+      why.textContent = missing;
+      showModal({
+        art: '<div class="modal-chest modal-emoji" aria-hidden="true">🛠️</div>',
+        title: 'Aproape gata!',
+        body: '<p>Eroul a ajuns la comoară, dar atelierul cere ceva în plus:</p>' + why.outerHTML,
+        actions: [{ label: 'Mai încerc', cls: 'btn-ghost', onClick: resetHero }, back]
+      });
+      return;
+    }
+
+    var wasDone = !!profile.progress[level.id];
+    var body = '<div class="big-stars">' + starsHtml(3) + '</div>';
+    if (preview) {
+      body += '<p>Invenția merge! În previzualizare nu se salvează și nu se trimite nimic.</p>';
+    } else {
+      inventorState();
+      var packed = Workshop.pack(n, inv, prog);
+      var before = profile.inventions[n];
+      Store.recordWin(profile, level.id, 3, Engine.countBlocks(prog), clone(prog));
+      profile.inventions[n] = packed;
+      delete profile.atelierDrafts[n]; // invenția terminată e acum cea salvată
+      var send = Cloud.enabled && !(wasDone && sameInvention(before, packed) && profile.inventionStatus !== 'unsent');
+      if (n === Workshop.COUNT && send) profile.inventionStatus = 'pending';
+      if (n === Workshop.COUNT && !Cloud.enabled) profile.inventionStatus = 'unsent';
+      save();
+      syncProfile();
+      if (send) sendInvention(n, packed);
+      if (n !== Workshop.COUNT) body += '<p>Atelierul ' + n + ' e gata! Invenția ta a fost salvată. 💡</p>';
+      else if (profile.inventionStatus === 'unsent') body += '<p>Invenția ta e gata și salvată pe acest calculator. Ca s-o trimiți profesorului, e nevoie de internet.</p>';
+      else body += '<p>Invenția ta e gata! <b>Trimisă profesorului pentru aprobare.</b> Când o aprobă, ajunge la târgul clasei. 🎪</p>';
+    }
+
+    var next = n < Workshop.COUNT ? workshopLevel(n + 1) : null;
+    var actions = [{ label: 'Nivele', cls: 'btn-ghost', onClick: function () { mapWorld = INVENTOR_WORLD; showMap(); } }];
+    if (next && levelUnlocked(next)) {
+      back.cls = 'btn-ghost';
+      actions.push(back, { label: 'Atelierul următor ▶', cls: 'btn-primary', onClick: function () { openAtelier(n + 1); } });
+    } else {
+      actions.push(back);
+    }
+    showModal({
+      art: '<img src="assets/comoara.svg" alt="" class="modal-chest">',
+      title: wasDone ? 'Bravo, din nou!' : 'Invenția ta merge!',
+      body: body,
+      actions: actions
+    });
+  }
+
+  function sendInvention(n, packed) {
+    var p = profile;
+    Cloud.inventions.save(p.name, Workshop.idOf(n), packed).then(function (r) {
+      if (n !== Workshop.COUNT || !r || !r.status) return;
+      p.inventionStatus = r.status;
+      Store.saveProfile(p);
+    }, function () {
+      if (n !== Workshop.COUNT) return; // atelierele 1–9 rămân oricum salvate în browser
+      p.inventionStatus = 'unsent';
+      Store.saveProfile(p);
+      if (p === profile && game && game.level.invention) {
+        setGuide('Invenția e salvată pe acest calculator, dar n-am putut-o trimite profesorului. Verifică internetul și testeaz-o din nou.', 'warn');
+      }
+    });
+  }
+
+  // invenția unui coleg, rezolvată la târg
+  function fairWon(level) {
+    var author = document.createElement('b');
+    author.textContent = Workshop.clean(level.author, 40);
+    var body = '<div class="big-stars">' + starsHtml(3) + '</div><p>Ai rezolvat invenția lui ' + author.outerHTML + '! 🎪</p>';
+    if (preview) {
+      body += '<p>În previzualizare nu se salvează nimic.</p>';
+    } else {
+      inventorState();
+      if (profile.fairSolved.indexOf(level.fairId) < 0) { profile.fairSolved.push(level.fairId); save(); }
+      if (Cloud.enabled) Cloud.inventions.solve(profile.name, level.fairId).catch(function () { /* rămâne în browser */ });
+    }
+    showModal({
+      art: '<img src="assets/comoara.svg" alt="" class="modal-chest">',
+      title: 'Comoara e a ta!',
+      body: body,
+      actions: [{ label: 'Mai încerc', cls: 'btn-ghost', onClick: resetHero },
+        { label: 'Înapoi la târg', cls: 'btn-primary', onClick: function () { mapWorld = INVENTOR_WORLD; showMap(); } }]
+    });
+  }
+
   $('btn-run').addEventListener('click', function () {
     audioCtx(); // pornește sunetul la click, altfel unele browsere (Safari) îl blochează
     if (!game.run && !startRun()) return;
@@ -1695,7 +2231,11 @@
     if (hero) hero.style.setProperty('--speed', Math.min(speed() * 0.85, 420) + 'ms');
   });
 
-  $('game-back').addEventListener('click', showMap);
+  $('game-back').addEventListener('click', function () {
+    var l = game && game.level;
+    if (l && l.invention && !l.fair) openAtelier(l.workshop); // testul unei invenții: înapoi la atelierul ei
+    else showMap();
+  });
 
   var resizeTimer = null;
   window.addEventListener('resize', function () {
@@ -2163,7 +2703,7 @@
           if (i === t.answer) {
             b.parentNode.classList.add('picked');
             b.classList.add('right');
-            taskSolved('Corect, detective! 🔍');
+            taskSolved(game && game.level.invention ? 'Corect! 🎉' : 'Corect, detective! 🔍');
           } else {
             b.classList.remove('miss'); void b.offsetWidth; b.classList.add('miss');
             chMistake(t.hint);
@@ -2433,6 +2973,7 @@
       $('pin-form').hidden = true;
       $('teacher-content').hidden = false;
       renderTeacher();
+      renderInventions();
     }, function (err) {
       if (Cloud.isWrongPassword(err)) {
         teacherAuth = null;
@@ -2515,6 +3056,144 @@
     b.textContent = label;
     b.addEventListener('click', onClick);
     return b;
+  }
+
+  // ---------- Târgul invențiilor (Misiunea 6) ----------
+  // Invențiile de la atelierul 10 ajung aici „în așteptare”; profesorul le aprobă, le respinge
+  // sau le corectează textele. Tot ce au scris copiii trece prin textContent sau esc.
+  var INV_STATUS = { pending: 'în așteptare', approved: 'aprobată', rejected: 'respinsă' };
+
+  function renderInventions() {
+    var box = $('t-inventions');
+    box.innerHTML = '';
+    if (!Cloud.enabled || !teacherAuth) return; // fără bază de date: se vede doar nota din panou
+    var auth = teacherAuth;
+    var wait = document.createElement('p');
+    wait.className = 'empty';
+    wait.textContent = 'Se încarcă invențiile…';
+    box.appendChild(wait);
+    Cloud.teacher.inventions(auth).then(function (list) {
+      if (teacherAuth !== auth) return;
+      box.innerHTML = '';
+      list = Array.isArray(list) ? list : [];
+      if (!list.length) {
+        var none = document.createElement('p');
+        none.className = 'empty';
+        none.textContent = 'Încă nu a trimis nimeni o invenție de la atelierul 10.';
+        box.appendChild(none);
+        return;
+      }
+      list.forEach(function (it) { box.appendChild(inventionCard(it)); });
+    }, function (err) {
+      if (teacherAuth !== auth) return;
+      wait.textContent = 'Nu am putut încărca invențiile. ' + actionError(err);
+    });
+  }
+
+  function inventionCard(it) {
+    var d = it.data && typeof it.data === 'object' ? it.data : {};
+    var status = INV_STATUS[it.status] ? it.status : 'pending';
+    var card = document.createElement('div');
+    card.className = 'inv-card ' + status;
+
+    var h = document.createElement('h4');
+    h.textContent = it.title || '(fără nume)';
+    card.appendChild(h);
+
+    var meta = document.createElement('div');
+    meta.className = 'inv-meta';
+    var solvers = Number(it.solvers) || 0;
+    meta.textContent = [it.author, className(it.classId) || 'fără clasă', INV_STATUS[status],
+      solvers ? 'rezolvată de ' + solvers + (solvers === 1 ? ' coleg' : ' colegi') : null]
+      .filter(Boolean).join(' · ');
+    card.appendChild(meta);
+
+    // harta mică: doar iconițele pieselor cunoscute
+    var grid = Array.isArray(d.grid) ? d.grid.slice(0, Workshop.LIMITS.maxRows) : [];
+    if (grid.length) {
+      var cols = Math.min(String(grid[0]).length, Workshop.LIMITS.maxCols);
+      var mini = document.createElement('div');
+      mini.className = 'inv-mini';
+      mini.setAttribute('aria-hidden', 'true');
+      mini.style.gridTemplateColumns = 'repeat(' + cols + ', 20px)';
+      grid.forEach(function (line) {
+        for (var c = 0; c < cols; c++) {
+          var ch = String(line).charAt(c);
+          var span = document.createElement('span');
+          var p = Workshop.piece(ch);
+          if (ch === '#') span.className = 'wall';
+          else if (p && ch !== '.') span.textContent = p.icon;
+          mini.appendChild(span);
+        }
+      });
+      card.appendChild(mini);
+    }
+
+    var npc = d.npc && typeof d.npc === 'object' ? d.npc : null;
+    if (npc) {
+      var who = Workshop.NPC_WHO.some(function (x) { return x.who === npc.who; }) ? npc.who : '🧑';
+      var q = document.createElement('p');
+      q.className = 'inv-q';
+      var opts = Array.isArray(npc.options) ? npc.options : [];
+      q.textContent = who + ' ' + (npc.name || '') + ': „' + (npc.q || '') + '” · ' +
+        opts.map(function (o, i) { return (i === npc.answer ? '✓ ' : '') + o; }).join(' / ');
+      card.appendChild(q);
+    }
+
+    var actions = document.createElement('div');
+    actions.className = 'inv-actions';
+    var title = it.title || '';
+    if (status !== 'approved') {
+      actions.appendChild(teacherButton('✓ Aprobă', 'btn-primary', function () {
+        teacherAction(Cloud.teacher.inventionStatus(teacherAuth, it.id, 'approved'),
+          'Invenția „' + title + '” a fost aprobată și a ajuns la târgul clasei.');
+      }));
+    }
+    if (status !== 'rejected') {
+      actions.appendChild(teacherButton('✗ Respinge', 'btn-ghost', function () {
+        teacherAction(Cloud.teacher.inventionStatus(teacherAuth, it.id, 'rejected'),
+          'Invenția „' + title + '” a fost respinsă. Copilul o poate schimba și trimite din nou.');
+      }));
+    }
+    actions.appendChild(teacherButton('✎ Editează texte', 'btn-ghost', function () { editInventionTexts(it, npc); }));
+    card.appendChild(actions);
+    return card;
+  }
+
+  // Profesorul corectează doar textele; harta și răspunsul corect rămân ale copilului.
+  function editInventionTexts(it, npc) {
+    var L = Workshop.LIMITS;
+    var opts = npc && Array.isArray(npc.options) ? npc.options : [];
+    var html = '<div class="modal-form"><label>Numele invenției<input id="f-title" maxlength="' + L.title + '" value="' + esc(it.title || '') + '"></label>';
+    if (npc) {
+      html += '<label>Numele personajului<input id="f-npc" maxlength="' + L.npcName + '" value="' + esc(npc.name || '') + '"></label>' +
+        '<label>Întrebarea<textarea id="f-q" maxlength="' + L.question + '" rows="3">' + esc(npc.q || '') + '</textarea></label>' +
+        opts.map(function (o, i) {
+          return '<label>Răspunsul ' + (i + 1) + (i === npc.answer ? ' (cel corect)' : '') +
+            '<input class="f-opt" maxlength="' + L.option + '" value="' + esc(o) + '"></label>';
+        }).join('');
+    }
+    html += '</div>';
+    formModal({
+      title: 'Textele invenției', submit: 'Salvează', body: html,
+      onSubmit: function (b) {
+        var t = { title: Workshop.clean(b.querySelector('#f-title').value, 1000) };
+        if (!t.title) return 'Scrie numele invenției.';
+        if (t.title.length > L.title) return 'Numele invenției are cel mult ' + L.title + ' de litere.';
+        if (npc) {
+          t.npcName = Workshop.clean(b.querySelector('#f-npc').value, 1000);
+          t.question = Workshop.clean(b.querySelector('#f-q').value, 1000);
+          t.options = qsa('#modal-body .f-opt').map(function (x) { return Workshop.clean(x.value, 1000); });
+          if (!t.npcName || t.npcName.length > L.npcName) return 'Numele personajului: între 1 și ' + L.npcName + ' de litere.';
+          if (!t.question || t.question.length > L.question) return 'Întrebarea: între 1 și ' + L.question + ' de litere.';
+          if (t.options.some(function (o) { return !o || o.length > L.option; })) return 'Fiecare răspuns: între 1 și ' + L.option + ' de litere.';
+        }
+        return Cloud.teacher.inventionEdit(teacherAuth, it.id, t).then(function () {
+          teacherMsg('Textele invenției au fost salvate.');
+          loadTeacher();
+        });
+      }
+    });
   }
 
   // Ordinea din tabel: implicit după ultima dată (cei mai recenți sus); un clic pe antet schimbă criteriul,

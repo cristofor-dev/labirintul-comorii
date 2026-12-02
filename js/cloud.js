@@ -136,7 +136,31 @@
     },
     addStudents: function (a, names, classId) {
       return rpc('admin_add_students', auth(a, { p_names: names, p_class: classId }));
+    },
+    // Misiunea 6: invențiile trimise la târg din clasele profesorului
+    inventions: function (a) { return rpc('staff_inventions', auth(a)); },
+    inventionStatus: function (a, id, status) { return rpc('staff_invention_status', auth(a, { p_id: id, p_status: status })); },
+    // texte = { title, npcName, question, options }
+    inventionEdit: function (a, id, t) {
+      return rpc('staff_invention_edit', auth(a, { p_id: id, p_title: t.title, p_npc_name: t.npcName || null,
+        p_question: t.question || null, p_options: t.options || null }));
     }
+  };
+
+  // ---------- Misiunea 6: invențiile copiilor ----------
+  // Fără Supabase (sau fără internet), promisiunile sunt respinse; site-ul spune „Târgul are nevoie de internet”.
+  function offline() {
+    var err = new Error('Fără bază de date.');
+    err.code = 'offline';
+    return Promise.reject(err);
+  }
+  var inventions = {
+    save: function (name, levelId, data) {
+      return enabled ? rpc('invention_save', { p_name: name, p_workshop: levelId, p_data: data }) : offline();
+    },
+    fair: function (name) { return enabled ? rpc('invention_fair', { p_name: name }) : offline(); },
+    solve: function (name, id) { return enabled ? rpc('invention_solve', { p_name: name, p_id: id }) : offline(); },
+    mine: function (name) { return enabled ? rpc('invention_mine', { p_name: name }) : offline(); }
   };
 
   if (enabled) {
@@ -151,5 +175,5 @@
     root.addEventListener('online', function () { flush().catch(function () {}); });
   }
 
-  root.Cloud = { enabled: enabled, queue: queue, pull: pull, teacher: teacher, isWrongPassword: isWrongPassword };
+  root.Cloud = { enabled: enabled, queue: queue, pull: pull, teacher: teacher, inventions: inventions, isWrongPassword: isWrongPassword };
 })(window);

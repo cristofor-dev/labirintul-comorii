@@ -21,12 +21,16 @@
     { id: 2, number: 3, name: 'Arhitectul', color: '#f59e0b', icon: '🏗️', available: true,
       intro: 'Un arhitect vede ce se repetă. Blocul „Repetă” face aceiași pași de mai multe ori, ca să scrii mai puțin.' },
     { id: 3, number: 4, name: 'Detectivul junior', color: '#10b981', icon: '🔍', available: true,
-      intro: 'Cine a mutat perna Bufniței? Detectivul strânge în rucsac tot ce găsește pe drum: chei, lanterne, lupe și indicii. Cu blocul „Dacă ai”, eroul se uită în rucsac și alege singur drumul, iar personajele de pe hartă îi dau indicii.' }
+      intro: 'Cine a mutat perna Bufniței? Detectivul strânge în rucsac tot ce găsește pe drum: chei, lanterne, lupe și indicii. Cu blocul „Dacă ai”, eroul se uită în rucsac și alege singur drumul, iar personajele de pe hartă îi dau indicii.' },
+    // Misiunea 5 (id-urile de nivel 41–50) e încă nescrisă, așa că pe hartă rămâne în ceață.
+    { id: 6, number: 6, name: 'Inventatorul', color: '#8b5cf6', icon: '💡', available: true,
+      intro: 'Acum tu ești cel care face nivelele! În fiecare atelier primești o piesă nouă în trusă. Desenezi harta, o testezi cu un program, iar la final îți duci invenția la târgul clasei.' }
   ];
 
   var MOVE_ABS = ['up', 'down', 'left', 'right'];
   var BAG = MOVE_ABS.concat(['repeat', 'repeatUntil', 'if']); // Misiunea 4: rucsacul detectivului
   var BAG_ELSE = BAG.concat(['ifElse']);
+  var WORKSHOP_BLOCKS = MOVE_ABS.concat(['repeat', 'repeatUntil']); // Misiunea 6, atelierele 1–7
 
   var LEVELS = [
     // Fiecare nivel aduce o surpriză (icon = surpriza, afișată pe butonul nivelului).
@@ -558,7 +562,42 @@
         acorn: 'Ghinda 🌰 a dus-o la Veveriță: își ascunsese ghindele sub pernă! Perna se întoarce acasă. Cazul e închis, detectivule!'
       },
       solution: [['repeat', 2, [['right']]], ['ifElse', 'has:feather', [['up'], ['repeat', 2, [['right']]], ['down']],
-        [['ifElse', 'has:yarn', [['repeat', 2, [['right']]]], [['down'], ['repeat', 2, [['right']]], ['up']]]]], ['right']] }
+        [['ifElse', 'has:yarn', [['repeat', 2, [['right']]]], [['down'], ['repeat', 2, [['right']]], ['up']]]]], ['right']] },
+    // ---------------- Misiunea 6 (Inventatorul): atelierele, id 51–60 ----------------
+    // Aici copilul își face singur harta, în „Atelierul inventatorului” (app.js); logica e în js/workshop.js
+    // (trusa, verificarea, condiția fiecărui atelier). workshop = numărul atelierului; maps rămâne gol,
+    // fiindcă harta o desenează copilul. Fără optimal și fără soluție: orice rezolvare primește 3 stele.
+    // test/test-levels.js le sare la nivelele obișnuite și le verifică separat, prin Workshop.
+    { id: 51, world: 6, workshop: 1, name: 'Bolovanul', icon: '🪨',
+      hint: 'Piesa nouă: bolovanul 🪨. Un inventator face un drum care chiar te pune pe gânduri: comoara nu stă chiar lângă start.',
+      blocks: WORKSHOP_BLOCKS, optimal: null, maxBlocks: null, maps: [] },
+    { id: 52, world: 6, workshop: 2, name: 'Monedele', icon: '🪙',
+      hint: 'Piesa nouă: moneda 🪙. Comoara se deschide doar după ce eroul strânge toate monedele de pe hartă.',
+      blocks: WORKSHOP_BLOCKS, optimal: null, maxBlocks: null, maps: [] },
+    { id: 53, world: 6, workshop: 3, name: 'Lava și apa', icon: '🌋',
+      hint: 'Piese noi: lava 🌋, apa 💧 și podul 🌉. Obstacolele fac drumul palpitant, dar eroul nu are voie să cadă în ele.',
+      blocks: WORKSHOP_BLOCKS, optimal: null, maxBlocks: null, maps: [] },
+    { id: 54, world: 6, workshop: 4, name: 'Cheia și poarta', icon: '🔑',
+      hint: 'Piese noi: cheia 🔑 și poarta încuiată 🚪. Poarta se deschide doar cu cheia, așa că ea trebuie să păzească drumul spre comoară.',
+      blocks: WORKSHOP_BLOCKS, optimal: null, maxBlocks: null, maps: [] },
+    { id: 55, world: 6, workshop: 5, name: 'Portalurile', icon: '🌀',
+      hint: 'Piesa nouă: portalul 🌀. Două portaluri sunt legate între ele: intri pe unul și ieși pe celălalt.',
+      blocks: WORKSHOP_BLOCKS, optimal: null, maxBlocks: null, maps: [] },
+    { id: 56, world: 6, workshop: 6, name: 'Capcanele', icon: '🧊',
+      hint: 'Piese noi: gheața 🧊 (aluneci până la primul obstacol), săgețile magice (te împing) și podul șubred 🪵 (ține o singură trecere).',
+      blocks: WORKSHOP_BLOCKS, optimal: null, maxBlocks: null, maps: [] },
+    { id: 57, world: 6, workshop: 7, name: 'Personajul', icon: '🧑',
+      hint: 'Piesa nouă: un personaj 🧑. Alege cine e, ce întrebare pune și care e răspunsul corect.',
+      blocks: WORKSHOP_BLOCKS, optimal: null, maxBlocks: null, maps: [] },
+    { id: 58, world: 6, workshop: 8, name: 'Căsuțele ascunse', icon: '❓',
+      hint: 'Piese noi: căsuța „?” și obiectele din rucsac 🔑 🔦, cu ușa 🚪 și pivnița întunecată 🌑. Blocurile „Dacă ai” intră în atelier.',
+      blocks: BAG_ELSE, conds: ['has:key', 'not:key', 'has:lamp', 'not:lamp'], optimal: null, maxBlocks: null, maps: [] },
+    { id: 59, world: 6, workshop: 9, name: 'Limita de blocuri', icon: '🧰',
+      hint: 'Piesa nouă: limita de blocuri 🧰. Alege câte blocuri are voie programul.',
+      blocks: BAG_ELSE, conds: ['has:key', 'not:key', 'has:lamp', 'not:lamp'], optimal: null, maxBlocks: null, maps: [] },
+    { id: 60, world: 6, workshop: 10, name: 'Târgul invențiilor', icon: '🎪',
+      hint: 'Toată trusa e a ta! Fă cea mai bună invenție și trimite-o la târgul clasei.',
+      blocks: BAG_ELSE, conds: ['has:key', 'not:key', 'has:lamp', 'not:lamp'], optimal: null, maxBlocks: null, maps: [] }
   ];
 
   // Dosarele detectivului (Misiunea 4): provocări care recapitulează misiunile de dinainte.

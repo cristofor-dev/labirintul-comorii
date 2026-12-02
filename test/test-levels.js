@@ -3,6 +3,7 @@
 'use strict';
 var Engine = require('../js/engine.js');
 var Levels = require('../js/levels.js');
+var Workshop = require('../js/workshop.js');
 
 var failures = 0;
 var NPC_CHARS = 'NWGYZJ456'; // căsuțele cu personaje (vezi engine.js)
@@ -12,6 +13,7 @@ function fail(level, msg) {
 }
 
 Levels.LEVELS.forEach(function (level) {
+  if (level.workshop) return; // atelierele Misiunii 6 n-au hartă și soluție: le verificăm mai jos, prin Workshop
   var program = Engine.fromCompact(level.solution);
   var blocks = Engine.countBlocks(program);
   if (blocks > level.optimal) fail(level, 'soluția are ' + blocks + ' blocuri, optim ' + level.optimal);
@@ -310,8 +312,89 @@ Levels.CHALLENGES.forEach(function (ch) {
   });
 });
 
+// ---------------- Misiunea 6: atelierele inventatorului ----------------
+// Pentru fiecare atelier: o invenție bună (trece verificarea, programul câștigă pe toate variantele și
+// îndeplinește condiția) și una greșită (oprită fie de verificare, fie de condiție).
+var W7 = '#######'; // rând de zid, ca harta să aibă cel puțin 4 rânduri
+var WS_CASES = {
+  1: { good: { grid: [W7, '#S..P.#', '#...T.#', W7] }, prog: [['right'], ['right'], ['down'], ['right']],
+       bad: { grid: [W7, '#ST...#', '#.....#', W7] } },
+  2: { good: { grid: [W7, '#SMMMT#', '#.....#', W7] }, prog: [['repeat', 4, [['right']]]],
+       bad: { grid: [W7, '#SMM.T#', '#.....#', W7] } },
+  3: { good: { grid: [W7, '#S...T#', '#LLAAA#', W7] }, prog: [['repeatUntil', [['right']]]],
+       bad: { grid: [W7, '#S...T#', '#.....#', '#..L..#', W7] }, badProg: [['repeatUntil', [['right']]]] },
+  4: { good: { grid: [W7, '#SK.UT#', W7, W7] }, prog: [['repeat', 4, [['right']]]],
+       bad: { grid: [W7, '#SK.UT#', '#.....#', W7] } },
+  5: { good: { grid: [W7, '#SO#OT#', W7, W7] }, prog: [['right'], ['right']],
+       bad: { grid: [W7, '#SOOOT#', W7, W7] } },
+  6: { good: { grid: [W7, '#SIIIT#', W7, W7] }, prog: [['right']],
+       bad: { grid: [W7, '#S...T#', '#..I..#', W7] }, badProg: [['repeatUntil', [['right']]]] },
+  7: { good: { grid: [W7, '#SN..T#', W7, W7], npc: { who: '🦊', name: 'Vulpea', q: 'Câte picioare are o vulpe?', options: ['2', '4'], answer: 1 } },
+       prog: [['repeat', 4, [['right']]]],
+       bad: { grid: [W7, '#SN..T#', W7, W7], npc: { who: '<b>', name: 'Vulpea', q: 'Câte?', options: ['2', '4'], answer: 1 } } },
+  8: { good: { grid: ['########', '#S?.X.T#', '##k#####', '########'], hide: ['k'] },
+       prog: [['right'], ['if', 'not:key', [['down'], ['up']]], ['repeat', 4, [['right']]]],
+       bad: { grid: ['########', '#S?.X.T#', '##k#####', '########'], hide: ['k'] }, badProg: [['repeat', 5, [['right']]]] },
+  9: { good: { grid: [W7, '#S...T#', W7, W7], limit: 3 }, prog: [['repeat', 4, [['right']]]],
+       bad: { grid: [W7, '#S...T#', W7, W7], limit: 31 } },
+  10: { good: { grid: ['########', '#S.M.O.#', '#...O.T#', '########'] }, prog: [['repeatUntil', [['right']]]],
+        bad: { grid: ['########', '#S.M.O.#', '#..OO.T#', '########'] } }
+};
+Object.keys(WS_CASES).forEach(function (k) {
+  var n = +k, t = WS_CASES[k];
+  var level = Levels.LEVELS.filter(function (l) { return l.workshop === n; })[0];
+  function bad(msg) { failures++; console.log('  ✗ Atelierul ' + n + ': ' + msg); }
+  if (!level) { bad('lipsește din levels.js'); return; }
+  if (level.id !== Workshop.idOf(n) || level.world !== 6) bad('id sau misiune greșită');
+  var w = Workshop.info(n);
+  if (level.name !== w.name || level.icon !== w.icon) bad('numele sau iconița diferă între levels.js și workshop.js');
+  if (level.blocks.join() !== Workshop.blocksFor(n).join()) bad('blocurile diferă între levels.js și workshop.js');
+  if ((level.conds || []).join() !== Workshop.condsFor(n).join()) bad('condițiile diferă între levels.js și workshop.js');
+  if (level.solution || level.optimal || level.maps.length) bad('atelierul nu trebuie să aibă hartă, optim sau soluție');
+
+  var good = Object.assign({ workshop: n, title: 'Invenția ' + n }, t.good);
+  var errs = Workshop.validate(n, good);
+  if (errs.length) bad('invenția bună e respinsă: ' + errs.join(' | '));
+  var prog = Engine.fromCompact(t.prog);
+  if (Workshop.losingVariant(good, prog) !== null) bad('programul nu câștigă pe invenția bună');
+  var cond = Workshop.condition(n, good, prog);
+  if (cond) bad('condiția nu e îndeplinită pe invenția bună: ' + cond);
+  var built = Workshop.buildLevel(Workshop.pack(n, good, prog));
+  if (built.maps[0].grid.join() !== good.grid.join()) bad('nivelul construit are altă hartă');
+  if (JSON.stringify(Workshop.pack(n, good, prog).solution) !== JSON.stringify(t.prog)) bad('soluția compactă nu iese la fel');
+  if (n === 10 && !Workshop.sanitize(Workshop.pack(n, good, prog))) bad('invenția bună nu trece de sanitize');
+
+  var badInv = Object.assign({ workshop: n, title: 'Invenția ' + n }, t.bad);
+  var badErrs = Workshop.validate(n, badInv);
+  if (!badErrs.length) {
+    var bp = Engine.fromCompact(t.badProg || t.prog);
+    var lost = Workshop.losingVariant(badInv, bp) !== null;
+    if (!lost && !Workshop.condition(n, badInv, bp)) bad('invenția greșită trece de verificare și de condiție');
+  }
+});
+// verificări generale: nume, mărime, ramă, un singur start, lungimile textelor
+(function () {
+  function bad(msg) { failures++; console.log('  ✗ Atelier: ' + msg); }
+  var g = ['#######', '#S...T#', '#.....#', '#######'];
+  if (Workshop.validate(1, { title: 'x', grid: g }).length) bad('respinge o hartă bună');
+  if (!Workshop.validate(1, { title: '', grid: g }).length) bad('acceptă o invenție fără nume');
+  if (!Workshop.validate(1, { title: new Array(42).join('a'), grid: g }).length) bad('acceptă un nume prea lung');
+  if (!Workshop.validate(1, { title: 'x', grid: ['####', '#ST#', '####', '####'] }).length) bad('acceptă o hartă prea mică');
+  if (!Workshop.validate(1, { title: 'x', grid: ['#######', '.S...T#', '#.....#', '#######'] }).length) bad('acceptă o hartă fără ramă');
+  if (!Workshop.validate(1, { title: 'x', grid: ['#######', '#SS..T#', '#.....#', '#######'] }).length) bad('acceptă două starturi');
+  if (!Workshop.validate(1, { title: 'x', grid: ['#######', '#S.M.T#', '#.....#', '#######'] }).length) bad('acceptă o piesă din alt atelier');
+  var npc = { who: '🦊', name: 'V', q: new Array(122).join('q'), options: ['a', 'b'], answer: 0 };
+  if (!Workshop.validate(7, { title: 'x', grid: ['#######', '#SN..T#', '#.....#', '#######'], npc: npc }).length) bad('acceptă o întrebare prea lungă');
+  if (Workshop.sanitize({ title: 'x', grid: ['#######', '#S.#.T#', '#######', '<img>'] })) bad('sanitize acceptă o hartă stricată');
+  if (JSON.stringify(Workshop.variants({ grid: ['#?#?#'], hide: ['k', 'l'] })) !== '["kl","k.",".l",".."]') bad('variantele „?” sunt greșite');
+  var big = Workshop.resize(Workshop.emptyGrid(5, 4), 10, 8);
+  if (big.length !== 8 || big[0].length !== 10 || Workshop.validate(1, { title: 'x', grid: big }).join().indexOf('ramă') >= 0) bad('resize strică rama');
+})();
+
 if (failures) {
   console.log('\n' + failures + ' probleme.');
   process.exit(1);
 }
-console.log('Toate cele ' + Levels.LEVELS.length + ' nivele și ' + Levels.CHALLENGES.length + ' dosare au soluție validă. ✓');
+var plain = Levels.LEVELS.filter(function (l) { return !l.workshop; }).length;
+console.log('Toate cele ' + plain + ' nivele și ' + Levels.CHALLENGES.length + ' dosare au soluție validă, iar cele ' +
+  (Levels.LEVELS.length - plain) + ' ateliere ale inventatorului își verifică bine invențiile. ✓');
