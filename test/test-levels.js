@@ -13,7 +13,7 @@ function fail(level, msg) {
 }
 
 Levels.LEVELS.forEach(function (level) {
-  if (level.workshop) return; // atelierele Misiunii 6 n-au hartă și soluție: le verificăm mai jos, prin Workshop
+  if (level.workshop || level.bugFair) return; // Târgul gândăcilor (M5) și atelierele Misiunii 6 n-au hartă și soluție: le verificăm mai jos, prin Workshop
   var program = Engine.fromCompact(level.solution);
   var blocks = Engine.countBlocks(program);
   if (blocks > level.optimal) fail(level, 'soluția are ' + blocks + ' blocuri, optim ' + level.optimal);

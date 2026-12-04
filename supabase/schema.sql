@@ -372,6 +372,11 @@ create table if not exists public.invention_solves (
   primary key (invention_id, solver)
 );
 
+-- Misiunea 5: Târgul gândăcilor folosește același tabel, cu workshop = 50 (nivelul 50).
+-- Pe o bază mai veche, regula de mai sus era „between 51 and 60”; o înlocuim.
+alter table public.inventions drop constraint if exists inventions_workshop_check;
+alter table public.inventions add constraint inventions_workshop_check check (workshop between 50 and 60);
+
 alter table public.inventions       enable row level security;
 alter table public.invention_solves enable row level security;
 revoke all on public.inventions, public.invention_solves from anon, authenticated;
@@ -424,17 +429,44 @@ begin
   end if;
 end $$;
 
+-- Gândacul de la târg (Misiunea 5): numele (1–40), nivelul 41–49 pe a cărui hartă stă, programul stricat
+-- (o listă, format compact din js/bugs.js) și 1–2 gândăcei, fiecare cu 1–3 locuri („2”, „0.1”) unde se prinde.
+create or replace function public.bug_check(p_data jsonb)
+returns void language plpgsql immutable set search_path = public as $$
+declare
+  b jsonb := p_data->'bugs';
+begin
+  if p_data is null or jsonb_typeof(p_data) <> 'object' then
+    raise exception 'Gândac fără date.' using errcode = '22023';
+  end if;
+  if length(btrim(coalesce(p_data->>'title', ''))) not between 1 and 40 then
+    raise exception 'Numele gândacului trebuie să aibă 1–40 de litere.' using errcode = '22023';
+  end if;
+  if jsonb_typeof(p_data->'level') <> 'number' or (p_data->>'level')::numeric not in (select generate_series(41, 49)) then
+    raise exception 'Harta gândacului e necunoscută.' using errcode = '22023';
+  end if;
+  if jsonb_typeof(p_data->'program') <> 'array' or jsonb_array_length(p_data->'program') not between 1 and 40 then
+    raise exception 'Programul gândacului e greșit.' using errcode = '22023';
+  end if;
+  if b is null or jsonb_typeof(b) <> 'array' or jsonb_array_length(b) not between 1 and 2 or exists (
+       select 1 from jsonb_array_elements(b) x
+       where jsonb_typeof(x) <> 'array' or jsonb_array_length(x) not between 1 and 3
+          or exists (select 1 from jsonb_array_elements(x) y where jsonb_typeof(y) <> 'string' or (y #>> '{}') !~ '^[0-9]{1,2}(\.[0-9]{1,2}){0,3}$')) then
+    raise exception 'Gândăceii sunt greșiți.' using errcode = '22023';
+  end if;
+end $$;
+
 -- Copilul își salvează invenția (una pe atelier). O invenție schimbată la atelierul 10 se trimite din nou
 -- profesorului („pending”), chiar dacă fusese aprobată. Rezolvările colegilor rămân.
 create or replace function public.invention_save(p_name text, p_workshop int, p_data jsonb)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare
-  st text := case when p_workshop = 60 then 'pending' else 'draft' end;
+  st text := case when p_workshop in (50, 60) then 'pending' else 'draft' end;
   cls int;
   r public.inventions;
 begin
-  if p_workshop not between 51 and 60 then raise exception 'Atelier necunoscut.' using errcode = '22023'; end if;
-  perform public.invention_check(p_data);
+  if p_workshop not between 50 and 60 then raise exception 'Atelier necunoscut.' using errcode = '22023'; end if;
+  if p_workshop = 50 then perform public.bug_check(p_data); else perform public.invention_check(p_data); end if;
   insert into public.students (name) values (p_name) on conflict (name) do nothing;
   select class_id into cls from public.students where name = p_name;
   insert into public.inventions as i (author, class_id, workshop, title, data, status)
@@ -450,13 +482,13 @@ end $$;
 create or replace function public.invention_fair(p_name text)
 returns jsonb language sql stable security definer set search_path = public as $$
   select coalesce(jsonb_agg(jsonb_build_object(
-      'id', i.id, 'author', i.author, 'title', i.title, 'data', i.data,
+      'id', i.id, 'workshop', i.workshop, 'author', i.author, 'title', i.title, 'data', i.data,
       'solved', exists (select 1 from public.invention_solves v where v.invention_id = i.id and v.solver = p_name))
     order by i.updated_at desc), '[]'::jsonb)
   from public.inventions i
   join public.students a on a.name = i.author
   join public.students me on me.name = p_name
-  where i.workshop = 60 and i.status = 'approved' and i.author <> p_name
+  where i.workshop in (50, 60) and i.status = 'approved' and i.author <> p_name
     and a.class_id is not distinct from me.class_id
 $$;
 
@@ -468,7 +500,7 @@ begin
     select 1 from public.inventions i
     join public.students a on a.name = i.author
     join public.students me on me.name = p_name
-    where i.id = p_id and i.workshop = 60 and i.status = 'approved' and i.author <> p_name
+    where i.id = p_id and i.workshop in (50, 60) and i.status = 'approved' and i.author <> p_name
       and a.class_id is not distinct from me.class_id) then
     return false;
   end if;
@@ -485,7 +517,10 @@ returns jsonb language sql stable security definer set search_path = public as $
         'solvers', (select count(*) from public.invention_solves v where v.invention_id = i.id),
         'updated', i.updated_at) order by i.workshop)
       from public.inventions i where i.author = p_name), '[]'::jsonb),
-    'solved', (select count(*) from public.invention_solves v where v.solver = p_name))
+    'solved', (select count(*) from public.invention_solves v join public.inventions i on i.id = v.invention_id
+               where v.solver = p_name and i.workshop = 60),
+    'solvedBugs', (select count(*) from public.invention_solves v join public.inventions i on i.id = v.invention_id
+               where v.solver = p_name and i.workshop = 50))
 $$;
 
 -- Profesorul: invențiile trimise la târg (atelierul 10) din clasele lui.
@@ -500,7 +535,7 @@ begin
       'solvers', (select count(*) from public.invention_solves v where v.invention_id = i.id))
     order by (i.status = 'pending') desc, i.updated_at desc)
     from public.inventions i join public.students s on s.name = i.author
-    where i.workshop = 60 and i.status <> 'draft' and public.staff_can_see(tid, s.class_id)), '[]'::jsonb);
+    where i.workshop in (50, 60) and i.status <> 'draft' and public.staff_can_see(tid, s.class_id)), '[]'::jsonb);
 end $$;
 
 create or replace function public.staff_invention_status(p_user text, p_password text, p_id int, p_status text)
@@ -513,7 +548,7 @@ begin
   end if;
   update public.inventions i set status = p_status, updated_at = now()
   from public.students s
-  where i.id = p_id and i.workshop = 60 and s.name = i.author and public.staff_can_see(tid, s.class_id);
+  where i.id = p_id and i.workshop in (50, 60) and s.name = i.author and public.staff_can_see(tid, s.class_id);
   if not found then raise exception 'Invenția nu există sau nu e într-o clasă a ta.' using errcode = '42501'; end if;
 end $$;
 
@@ -555,7 +590,7 @@ revoke all on function
   public.admin_set_class_teachers(text, text, int, int[]), public.admin_set_student_class(text, text, text[], int),
   public.admin_add_students(text, text, text[], int),
   public.class_worlds(int, text[]), public.join_class_worlds(text[], int),
-  public.invention_check(jsonb), public.invention_save(text, int, jsonb), public.invention_fair(text),
+  public.invention_check(jsonb), public.bug_check(jsonb), public.invention_save(text, int, jsonb), public.invention_fair(text),
   public.invention_solve(text, int), public.invention_mine(text), public.staff_inventions(text, text),
   public.staff_invention_status(text, text, int, text), public.staff_invention_edit(text, text, int, text, text, text, text[])
 from public, anon, authenticated;

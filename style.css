@@ -957,3 +957,18 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; }
 .inv-mini span { width: 20px; height: 20px; display: grid; place-items: center; font-size: 13px; line-height: 1; background: #fffaf0; border-radius: 3px; }
 .inv-mini span.wall { background: #8b7355; }
 .inventions .empty { color: var(--muted); margin: 0; }
+
+/* ===== Misiunea 5 · Vânătorii de bug-uri: copilul atinge cartonașul cu gândacul ===== */
+.game.hunting .workspace.locked { pointer-events: auto; }
+.game.hunting .workspace .blk { cursor: crosshair; }
+.game.hunting .workspace .del, .game.hunting .workspace .nb, .game.hunting .workspace select { pointer-events: none; }
+.game.hunting .program-box { box-shadow: 0 0 0 3px #fecaca; }
+.workspace .blk.caught { outline: 3px solid #16a34a; outline-offset: 2px; }
+.workspace .blk.caught::after { content: '🐞✓'; margin-left: 6px; font-size: .85em; }
+.workspace.shake { animation: shake .4s; }
+.beetle-in { animation: beetlein .8s ease-out; }
+@keyframes beetlein { from { transform: translateX(-120px) rotate(-30deg); opacity: 0; } to { transform: none; opacity: 1; } }
+.bugfair-pick { display: grid; gap: 8px; margin-top: 10px; }
+.bugfair-pick .btn { justify-content: flex-start; }
+.fair .fair-status { font-weight: 700; margin: 4px 0; }
+.game.planting .program-box { box-shadow: 0 0 0 3px #fde68a; }

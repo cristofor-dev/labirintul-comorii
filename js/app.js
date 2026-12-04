@@ -495,11 +495,12 @@
         (l.icon ? '<span class="lvl-icon" title="Surpriza nivelului">' + l.icon + '</span>' : '') +
         '<span class="lvl-stars">' + starsHtml(prog ? prog.stars : 0) + '</span>' +
         (isNext ? '<span class="lvl-tag">Joacă</span>' : '');
-      b.addEventListener('click', function () { if (l.workshop) openAtelier(l.workshop); else openLevel(l); });
+      b.addEventListener('click', function () { if (l.workshop) openAtelier(l.workshop); else if (l.bugFair) openBugFair(); else openLevel(l); });
       grid.appendChild(b);
     });
     box.appendChild(sec);
     if (w.id === INVENTOR_WORLD) renderInventor(sec);
+    if (w.id === BUG_WORLD) renderBugFair(sec);
   }
 
   $('map-change-avatar').addEventListener('click', showAvatar);
@@ -628,13 +629,15 @@
     if (Object.keys(Engine.usedTypes(saved)).some(function (t) { return level.blocks.indexOf(t) < 0; })) saved = [];
     // la fel și cele cu întrebări „Dacă” vechi (de ex. „Dacă e drum”), care nu mai sunt în nivel
     if (badConds(saved, level.conds || [])) saved = [];
+    // Misiunea 5: programul cu gândaci îl primește copilul de fiecare dată de la capăt
+    if (level.buggy) saved = Engine.fromCompact(level.buggy);
     // desenul dictat cu runda 1: întâi o singură instrucțiune vagă (până când nivelul e terminat o dată)
     var round = level.round1 && !profile.progress[level.id] && !preview ? 1 : 2;
     game = { level: level, mapIndex: 0, map: null, editor: null, run: null, round: round, solved: {}, lastVariant: null, forceVariant: null };
     mapWorld = level.world; // „← Hartă” din joc te duce înapoi la misiunea nivelului
     var world = worldById(level.world);
     // invențiile (Misiunea 6): numele le-a scris un copil, așa că merg doar prin textContent
-    $('game-title').textContent = level.invention
+    $('game-title').textContent = level.titleText ? level.titleText : level.invention
       ? (level.fair ? 'Târgul clasei · ' : 'Atelierul ' + level.workshop + ' · ') + level.name
       : 'Nivelul ' + levelNo(level) + ' · ' + level.name;
     $('game-back').textContent = level.invention && !level.fair ? '← Atelier' : '← Nivele';
@@ -647,6 +650,8 @@
     makeEditor(round === 1 ? [level.round1] : level.blocks, round === 1 ? 1 : level.maxBlocks, round === 1 ? [] : saved);
     show('screen-game'); // întâi afișăm ecranul, ca tabla să-și poată măsura lățimea
     loadMap(0);
+    document.querySelector('.game').classList.remove('hunting', 'planting');
+    if (level.buggy) startHunt(Bugs.bugIds(game.editor.getProgram(), level.bugs));
   }
 
   function badConds(list, conds) {
@@ -698,6 +703,7 @@
         c.classList.add('shake');
       }
     });
+    $('workspace').addEventListener('click', huntTap, true); // Misiunea 5: copilul arată gândacul
   }
 
   // ---------- Codul Python ----------
@@ -1491,6 +1497,9 @@
         }, 1100);
         return;
       }
+      if (game.level.bugPlant) { plantStart(); return; }
+      if (game.level.fairBug) { bugFairWon(game.level); return; }
+      if (game.level.beetle && !game.bitten) { beetleBites(st); return; }
       if (game.level.invention) inventionWon(); else levelWon(st);
       return;
     }
@@ -1608,8 +1617,11 @@
     var prog = game.editor.getProgram();
     var blocks = Engine.countBlocks(prog);
     var stars = blocks <= level.optimal ? 3 : (blocks <= level.optimal + 2 ? 2 : 1);
+    // Misiunea 5: stelele vin din vânătoare (3 = gândacul prins din prima, 2 = cu Lanterna)
+    var hunted = !!(level.buggy || level.beetle);
+    if (hunted) stars = game.lantern ? 2 : 3;
     // programul mai avea pași după final (repetări sau blocuri în plus): nu e perfect
-    var extra = !!(st && st.extra);
+    var extra = !hunted && !!(st && st.extra);
     if (extra) stars = Math.min(stars, 2);
     var wasDone = !!profile.progress[level.id];
     Store.recordWin(profile, level.id, stars, blocks, clone(prog));
@@ -1629,7 +1641,11 @@
       finale = clue ? finale[clue] : 'Cazul e închis, detectivule! Perna Bufniței se întoarce acasă.';
     }
     if (finale) body += '<p class="world-done">' + finale + '</p>';
-    if (extra) {
+    if (hunted) {
+      body += game.lantern
+        ? '<p>Ai prins gândacul cu ajutorul Lanternei 🔦. Data viitoare încearcă să-l găsești din prima, doar urmărind programul cu degetul!</p>'
+        : '<p>Vânătoare perfectă: ai prins gândacul din prima! 🐞</p>';
+    } else if (extra) {
       body += '<p>Ai ajuns, dar programul mai avea pași de făcut după aceea (repetări sau blocuri în plus). ' +
         'Poți lua 3 stele cu un program care se oprește exact la final. Încerci?</p>';
     } else if (stars < 3) {
@@ -1655,6 +1671,394 @@
       body: body,
       actions: actions
     });
+  }
+
+  // ================= Misiunea 5 · Vânătorii de bug-uri =================
+  // game.hunt = { bugs: [[id, ...], ...], found: [...] } cât timp copilul caută gândacii: editorul e blocat,
+  // „Pornește” nu merge, iar atingerea unui bloc îl verifică. O greșeală aprinde Lanterna (2 stele).
+  function startHunt(bugs, text) {
+    if (!bugs.length) return;
+    game.hunt = { bugs: bugs, found: bugs.map(function () { return false; }) };
+    game.editor.setEnabled(false);
+    document.querySelector('.game').classList.add('hunting');
+    setGuide(text || ('🐞 ' + (bugs.length > 1 ? 'Sunt ' + bugs.length + ' gândăcei' : 'E un gândăcel') +
+      ' în program. Urmărește programul cu degetul și atinge cartonașul unde robotul o ia razna. ' +
+      '„Pornește” merge abia după ce ' + (bugs.length > 1 ? 'îi prinzi' : 'îl prinzi') + '!'), 'warn');
+  }
+
+  function endHunt() {
+    game.hunt = null;
+    game.editor.setEnabled(true);
+    document.querySelector('.game').classList.remove('hunting');
+  }
+
+  function huntBlocked() {
+    setGuide('Stai! Un vânător nu pornește robotul la noroc. 🔍 Întâi atinge cartonașul unde stă gândacul.', 'warn');
+    var w = $('workspace');
+    w.classList.remove('shake');
+    void w.offsetWidth;
+    w.classList.add('shake');
+  }
+
+  function huntTap(e) {
+    if (game && game.plant && !game.run) { // Târgul gândăcilor: copilul alege unde mușcă gândacul lui
+      var pb = e.target.closest('.blk[data-id]');
+      if (!pb) return;
+      e.stopPropagation();
+      e.preventDefault();
+      plantMenu(pb.dataset.id);
+      return;
+    }
+    var h = game && game.hunt;
+    if (!h || game.run) return;
+    var blk = e.target.closest('.blk[data-id]');
+    if (!blk) return;
+    e.stopPropagation();
+    e.preventDefault();
+    var id = blk.dataset.id;
+    var i = h.bugs.findIndex(function (ids, k) { return !h.found[k] && ids.indexOf(id) >= 0; });
+    if (i >= 0) {
+      h.found[i] = true;
+      playDing(880);
+      blk.classList.add('caught');
+      var left = h.found.filter(function (x) { return !x; }).length;
+      if (left) {
+        setGuide('Prins! 🐞 Mai ' + (left === 1 ? 'e un gândăcel' : 'sunt ' + left + ' gândăcei') + ' în program. Caută mai departe!', 'good');
+        return;
+      }
+      endHunt();
+      setGuide('Ai prins ' + (h.bugs.length > 1 ? 'toți gândăceii' : 'gândacul') + '! 🎉 Acum pune cartonașele bune ' +
+        'în locul lor și pornește programul, ca să vezi dacă a mers.', 'good');
+      return;
+    }
+    // greșit: Lanterna rulează programul pas cu pas, pe o hartă unde chiar greșește
+    game.lantern = true;
+    game.editor.flash(id, 'check-no');
+    playBump();
+    endHunt();
+    setGuide('Nu acolo! Aprind Lanterna 🔦: urmărește robotul pas cu pas, până o ia razna.', 'warn');
+    game.forceVariant = Bugs.failingVariant(game.editor.getProgram(), game.level) || null;
+    var level = game.level;
+    setTimeout(function () {
+      if (!game || game.run || game.level !== level) return;
+      if (startRun()) {
+        setGuide('Lanterna 🔦: urmărește blocul evidențiat. Unde o ia robotul razna?', 'warn');
+        game.run.auto = true;
+        stepOnce();
+      }
+    }, 1200);
+  }
+
+  // după prima victorie, gândacul (sau Regina) strică pe ascuns programul copilului
+  function beetleBites(st) {
+    var level = game.level, b = level.beetle;
+    game.bitten = true;
+    var r = Bugs.bite(game.editor.getProgram(), level, b.kinds, b.n);
+    if (!r) { levelWon(st); return; } // programul e prea mic ca să aibă unde se ascunde
+    var who = b.queen ? 'Regina gândăcilor' : 'Un gândac';
+    showModal({
+      cls: 'modal-bug',
+      art: '<div class="modal-chest modal-emoji beetle-in" aria-hidden="true">' + (b.queen ? '👑' : '🐞') + '</div>',
+      title: who + ' a intrat în program!',
+      body: '<p>Ai ajuns la comoară, dar ' + (b.queen ? 'Regina' : 'gândacul') + ' s-a strecurat în programul tău și a stricat pe ascuns ' +
+        (b.n > 1 ? b.n + ' cartonașe' : 'un cartonaș') + '.</p><p class="bug-hint">Găsește-' + (b.n > 1 ? 'i' : 'l') +
+        ' fără să pornești robotul!</p>',
+      actions: [{ label: 'La vânătoare! 🔍', cls: 'btn-danger', onClick: function () {
+        if (!game || game.level !== level) return;
+        resetHero();
+        game.editor.setProgram(r.program);
+        startHunt(r.bugs);
+      } }]
+    });
+  }
+
+  // ---------- Târgul gândăcilor (nivelul 50) ----------
+  // Copilul alege o hartă dintre nivelele rezolvate ale misiunii, scrie un program care merge, apoi îl
+  // strică el, ca un gândac (1–2 mușcături alese din meniu). Îl trimite profesorului (Cloud.inventions,
+  // workshop 50); după aprobare, colegii îl vânează pe ecranul misiunii. Numele e scris liber: de aceea aprobarea.
+  var BUG_WORLD = 5, BUG_FAIR_ID = 50, BUG_MAX = 2;
+  var BUG_STATUS = {
+    pending: 'Gândacul tău așteaptă aprobarea profesorului ⏳',
+    approved: 'Aprobat! Gândacul tău e la târgul clasei 🎪',
+    rejected: 'Profesorul te roagă să mai faci un gândac. Intră din nou la Târgul gândăcilor.',
+    unsent: 'Gândacul n-a ajuns la profesor: e nevoie de internet. Fă-l din nou când ești conectat.'
+  };
+  var ARROW_TEXT = { up: '⬆️ Sus', down: '⬇️ Jos', left: '⬅️ Stânga', right: '➡️ Dreapta' };
+
+  function bugState() {
+    if (!profile.bugFairSolved) profile.bugFairSolved = []; // gândacii colegilor prinși (id-uri)
+  }
+
+  function bugBaseLevel(id) {
+    return LEVELS.filter(function (l) { return l.id === id && l.world === BUG_WORLD && !l.bugFair; })[0] || null;
+  }
+
+  // un nivel făcut din harta altui nivel al misiunii (pentru gândacul copilului sau al unui coleg)
+  function bugLevel(base, extra) {
+    var lvl = { world: BUG_WORLD, name: base.name, icon: '🎪', blocks: base.blocks, conds: base.conds,
+      maps: base.maps, npcs: base.npcs, optimal: null, maxBlocks: null };
+    Object.keys(extra).forEach(function (k) { lvl[k] = extra[k]; });
+    return lvl;
+  }
+
+  function openBugFair() {
+    var done = LEVELS.filter(function (l) { return l.world === BUG_WORLD && !l.bugFair && (preview || profile.progress[l.id]); });
+    if (!done.length) {
+      showModal({ title: 'Târgul gândăcilor 🎪', body: '<p>Întâi termină măcar un nivel al misiunii: harta gândacului tău o alegi dintre ele.</p>' });
+      return;
+    }
+    showModal({ title: 'Târgul gândăcilor 🎪', body: '<p>Alege harta pe care se ascunde gândacul tău.</p><div class="bugfair-pick"></div>',
+      actions: [{ label: 'Anulează', cls: 'btn-ghost' }] });
+    var box = $('modal-body').querySelector('.bugfair-pick');
+    done.forEach(function (l) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn btn-soft';
+      b.textContent = l.icon + ' ' + l.name;
+      b.addEventListener('click', function () {
+        $('modal').hidden = true;
+        openLevel(bugLevel(l, { id: 'bugfair-' + l.id, bugPlant: l.id, titleText: 'Târgul gândăcilor · ' + l.name,
+          hint: 'Scrie un program care duce eroul la comoară. Apoi te faci gândac și îl strici, pentru colegi! 🐞' }));
+      });
+      box.appendChild(b);
+    });
+  }
+
+  // programul copilului merge: acum el e gândacul
+  function plantStart() {
+    game.plant = { orig: clone(game.editor.getProgram()), bugs: [], taken: {} };
+    game.editor.setEnabled(false);
+    document.querySelector('.game').classList.add('hunting', 'planting');
+    setGuide('Programul merge! 🎉 Acum fă-te gândac 🐞: atinge un cartonaș ca să-l strici. Poți ascunde unul sau doi gândăcei.', 'good');
+  }
+
+  function plantEnd() {
+    game.plant = null;
+    game.editor.setEnabled(true);
+    document.querySelector('.game').classList.remove('hunting', 'planting');
+  }
+
+  function plantMenu(id) {
+    var at = Bugs.findIn(game.editor.getProgram(), id);
+    if (!at) return;
+    if (game.plant.taken[id]) { setGuide('Aici stă deja un gândac. Alege alt cartonaș.', 'warn'); return; }
+    if (game.plant.bugs.length >= BUG_MAX) { afterBite(); return; }
+    var opts = [];
+    if (ARROW_TEXT[at.node.type]) {
+      Object.keys(ARROW_TEXT).forEach(function (a) { if (a !== at.node.type) opts.push({ label: 'Fă-l ' + ARROW_TEXT[a], kind: 'arrow', arg: a }); });
+    }
+    if (at.node.type === 'repeat') {
+      [at.node.n - 1, at.node.n + 1].forEach(function (k) { if (k >= 1 && k <= 12) opts.push({ label: '🔁 Repetă de ' + k + ' ori', kind: 'loop', arg: k }); });
+    }
+    if (!at.node.body) opts.push({ label: '🗑️ Mănâncă-l', kind: 'delete' });
+    if (at.arr[at.index + 1]) opts.push({ label: '🔀 Schimbă-l cu cel de după', kind: 'swap' });
+    showModal({ title: 'Ce face gândacul aici? 🐞', body: '<p>Alege cum strici cartonașul.</p>',
+      actions: opts.map(function (o) {
+        return { label: o.label, cls: 'btn-soft', onClick: function () { plantBite(id, o); } };
+      }).concat([{ label: 'Anulează', cls: 'btn-ghost' }]) });
+  }
+
+  function plantBite(id, o) {
+    if (!game || !game.plant) return;
+    var prog = clone(game.editor.getProgram()), ids = Bugs.apply(prog, id, o.kind, o.arg);
+    if (!ids || ids.some(function (x) { return game.plant.taken[x] || !Bugs.pathOf(prog, x); })) {
+      setGuide('Gândacul nu se poate ascunde aici. Alege alt cartonaș.', 'warn');
+      return;
+    }
+    ids.concat([id]).forEach(function (x) { game.plant.taken[x] = 1; });
+    game.plant.bugs.push(ids);
+    game.editor.setProgram(prog);
+    afterBite();
+  }
+
+  function afterBite() {
+    var n = game.plant.bugs.length;
+    var actions = [{ label: 'Iau de la capăt', cls: 'btn-ghost', onClick: plantReset }];
+    if (n < BUG_MAX) {
+      actions.push({ label: 'Mai ascund unul', cls: 'btn-ghost', onClick: function () {
+        setGuide('Atinge alt cartonaș ca să mai ascunzi un gândac.', 'good');
+      } });
+    }
+    actions.push({ label: 'Gata, îi dau un nume', cls: 'btn-primary', onClick: plantDone });
+    showModal({ title: n === 1 ? 'Un gândac ascuns! 🐞' : 'Doi gândăcei ascunși! 🐞🐞',
+      body: '<p>Colegii tăi vor trebui să-' + (n === 1 ? 'l' : 'i') + ' găsească fără să pornească robotul.</p>', actions: actions });
+  }
+
+  function plantReset() {
+    if (!game || !game.plant) return;
+    game.editor.setProgram(clone(game.plant.orig));
+    game.plant.bugs = [];
+    game.plant.taken = {};
+    setGuide('Programul e iar cel bun. Atinge un cartonaș ca să-l strici. 🐞', 'good');
+  }
+
+  function plantDone() {
+    if (!game || !game.plant) return;
+    if (Bugs.failingVariant(game.editor.getProgram(), game.level) === null) {
+      showModal({ title: 'Programul tot merge!', body: '<p>Gândacul tău nu strică nimic: robotul ajunge oricum la comoară. ' +
+        'Ia-o de la capăt și alege alt cartonaș.</p>', actions: [{ label: 'Bine', onClick: plantReset }] });
+      return;
+    }
+    formModal({
+      title: 'Cum îl cheamă pe gândacul tău? 🐞',
+      body: '<label class="field"><span>Numele gândacului</span><input id="bug-name" type="text" maxlength="40" autocomplete="off"></label>' +
+        '<p class="fair-note">Profesorul îl citește înainte să ajungă la colegi.</p>',
+      submit: 'Trimite la târg 🎪',
+      onSubmit: function (body) {
+        var name = body.querySelector('#bug-name').value.replace(/\s+/g, ' ').trim();
+        if (!name) return 'Scrie un nume pentru gândac.';
+        setTimeout(function () { sendBug(name); }, 0); // după ce se închide fereastra cu numele
+      }
+    });
+  }
+
+  function sendBug(name) {
+    var prog = game.editor.getProgram(), lvl = game.level;
+    var data = { title: name, level: lvl.bugPlant, program: Bugs.toCompact(prog),
+      bugs: game.plant.bugs.map(function (ids) { return ids.map(function (id) { return Bugs.pathOf(prog, id); }).filter(Boolean); }) };
+    plantEnd();
+    var title = document.createElement('b');
+    title.textContent = name;
+    var msg;
+    if (preview) {
+      msg = '<p>În previzualizare gândacul nu se trimite.</p>';
+    } else {
+      bugState();
+      var p = profile;
+      Store.recordWin(p, BUG_FAIR_ID, 3, Engine.countBlocks(prog), clone(prog));
+      p.bugFairStatus = Cloud.enabled ? 'pending' : 'unsent';
+      save();
+      syncProfile();
+      if (Cloud.enabled) {
+        Cloud.inventions.save(p.name, BUG_FAIR_ID, data).then(function (r) {
+          if (r && r.status) { p.bugFairStatus = r.status; Store.saveProfile(p); }
+        }, function () { p.bugFairStatus = 'unsent'; Store.saveProfile(p); });
+      }
+      msg = Cloud.enabled
+        ? '<p>Gândacul ' + title.outerHTML + ' a plecat la profesor. După ce îl aprobă, colegii tăi îl vor vâna! 🔍</p>'
+        : '<p>Gândacul ' + title.outerHTML + ' e gata, dar târgul are nevoie de internet ca să ajungă la profesor.</p>';
+    }
+    showModal({ art: '<div class="modal-chest modal-emoji" aria-hidden="true">🎪</div>', title: 'Gândacul tău merge la târg!',
+      body: msg, actions: [{ label: 'La misiune', cls: 'btn-primary', onClick: function () { mapWorld = BUG_WORLD; showMap(); } }] });
+  }
+
+  // pe ecranul misiunii: insigna Vânător de bug-uri și gândacii colegilor
+  function renderBugFair(sec) {
+    bugState();
+    var p = profile;
+    var badge = document.createElement('div');
+    badge.className = 'badge-box';
+    badge.innerHTML = '<h3>🏅 Insigna Vânător de bug-uri</h3><ul class="badge-steps"></ul>';
+    sec.appendChild(badge);
+    var fair = document.createElement('div');
+    fair.className = 'fair';
+    fair.innerHTML = '<h3>🎪 Târgul gândăcilor</h3><p class="fair-status"></p><p class="fair-note"></p><div class="fair-list"></div>';
+    sec.appendChild(fair);
+    var status = fair.querySelector('.fair-status'), note = fair.querySelector('.fair-note'), list = fair.querySelector('.fair-list');
+    function drawStatus() { status.textContent = BUG_STATUS[p.bugFairStatus] || ''; status.hidden = !status.textContent; }
+    drawStatus();
+    drawBugBadge(badge.querySelector('ul'));
+    if (preview) { note.textContent = 'Aici copiii văd gândacii aprobați ai colegilor de clasă. În previzualizare, târgul nu se încarcă.'; return; }
+    if (!Cloud.enabled) { note.textContent = 'Târgul are nevoie de internet. Când ești conectat, aici apar gândacii colegilor.'; return; }
+    note.textContent = 'Se încarcă gândacii colegilor…';
+
+    Cloud.inventions.mine(p.name).then(function (mine) {
+      if (p !== profile || !mine) return;
+      (mine.inventions || []).forEach(function (it) {
+        if (it.workshop !== BUG_FAIR_ID) return;
+        p.bugFairStatus = it.status;
+        p.bugFairSolvers = Number(it.solvers) || 0;
+      });
+      p.bugFairSolvedOnline = Number(mine.solvedBugs) || 0;
+      save();
+      if (sec.isConnected) { drawStatus(); drawBugBadge(badge.querySelector('ul')); }
+    }, function () { /* fără internet rămân datele din browser */ });
+
+    Cloud.inventions.fair(p.name).then(function (items) {
+      if (p !== profile || !sec.isConnected) return;
+      var shown = 0;
+      (Array.isArray(items) ? items : []).forEach(function (it) {
+        if (it.workshop !== undefined && it.workshop !== BUG_FAIR_ID) return;
+        var bug = Bugs.sanitizeFair(it.data, LEVELS);
+        if (!bug) return;
+        list.appendChild(bugCard(it, bug));
+        shown++;
+      });
+      note.textContent = shown ? 'Gândacii colegilor, aprobați de profesor. Alege unul și prinde-l!'
+        : 'Încă nu e niciun gândac al colegilor la târg. Revino mai târziu!';
+    }, function () {
+      if (sec.isConnected) note.textContent = 'Târgul are nevoie de internet. Când ești conectat, aici apar gândacii colegilor.';
+    });
+  }
+
+  function bugCard(it, bug) {
+    var caught = !!it.solved || profile.bugFairSolved.indexOf(it.id) >= 0;
+    var author = Workshop.clean(it.author, 40);
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'fair-card' + (caught ? ' solved' : '');
+    var t = document.createElement('b');
+    t.textContent = '🐞 ' + bug.title;
+    var who = document.createElement('small');
+    who.textContent = 'de ' + author + ' · ' + bug.level.name + (caught ? ' · prins ✓' : '');
+    var icons = document.createElement('span');
+    icons.className = 'fair-icons';
+    icons.setAttribute('aria-hidden', 'true');
+    icons.textContent = bug.bugs.length > 1 ? '🐞🐞' : '🐞';
+    b.appendChild(t);
+    b.appendChild(who);
+    b.appendChild(icons);
+    b.addEventListener('click', function () {
+      openLevel(bugLevel(bug.level, { id: 'bugfair-play-' + it.id, buggy: bug.program, bugs: bug.bugs,
+        titleText: 'Târgul gândăcilor · ' + bug.title, fairBug: { id: it.id, author: author, title: bug.title },
+        hint: 'Gândacul lui ' + author + ' s-a ascuns în program. Urmărește programul cu degetul și prinde-l!' }));
+    });
+    return b;
+  }
+
+  // gândacul unui coleg, prins și reparat
+  function bugFairWon(level) {
+    var stars = game.lantern ? 2 : 3;
+    var t = document.createElement('b');
+    t.textContent = level.fairBug.title;
+    var a = document.createElement('b');
+    a.textContent = level.fairBug.author;
+    var body = '<div class="big-stars">' + starsHtml(stars) + '</div><p>Ai prins gândacul ' + t.outerHTML + ' al lui ' + a.outerHTML + '! 🐞</p>';
+    if (preview) {
+      body += '<p>În previzualizare nu se salvează nimic.</p>';
+    } else {
+      bugState();
+      if (profile.bugFairSolved.indexOf(level.fairBug.id) < 0) { profile.bugFairSolved.push(level.fairBug.id); save(); }
+      if (Cloud.enabled) Cloud.inventions.solve(profile.name, level.fairBug.id).catch(function () { /* rămâne în browser */ });
+    }
+    showModal({ art: '<img src="assets/comoara.svg" alt="" class="modal-chest">', title: 'Comoara e a ta!', body: body,
+      actions: [{ label: 'Înapoi la târg', cls: 'btn-primary', onClick: function () { mapWorld = BUG_WORLD; showMap(); } }] });
+  }
+
+  // Insigna: Târgul terminat, gândacul tău prins de un coleg, un gândac al unui coleg prins de tine.
+  function drawBugBadge(ul) {
+    var steps = [
+      { ok: !!profile.progress[BUG_FAIR_ID], text: 'Ascunzi un gândac la Târgul gândăcilor.' },
+      { ok: (profile.bugFairSolvers || 0) > 0, text: 'Un coleg îți prinde gândacul.' },
+      { ok: profile.bugFairSolved.length > 0 || (profile.bugFairSolvedOnline || 0) > 0, text: 'Prinzi gândacul unui coleg.' }
+    ];
+    ul.innerHTML = '';
+    steps.forEach(function (s) {
+      var li = document.createElement('li');
+      li.className = s.ok ? 'ok' : '';
+      var mark = document.createElement('i');
+      mark.textContent = s.ok ? '✅' : '⬜';
+      li.appendChild(mark);
+      li.appendChild(document.createTextNode(s.text));
+      ul.appendChild(li);
+    });
+    if (steps.every(function (s) { return s.ok; }) && !profile.bugBadge && !preview) {
+      profile.bugBadge = new Date().toISOString();
+      save();
+      showModal({ art: '<div class="modal-chest modal-emoji" aria-hidden="true">🏅</div>', title: 'Insigna Vânător de bug-uri e a ta!',
+        body: '<p>Ai ascuns un gândac, colegii l-au prins, iar tu l-ai prins pe al lor. Ești un adevărat vânător de bug-uri! 🐞</p>',
+        actions: [{ label: 'Super!' }] });
+    }
   }
 
   // ================= Misiunea 6 · Inventatorul =================
@@ -2180,6 +2584,8 @@
 
   $('btn-run').addEventListener('click', function () {
     audioCtx(); // pornește sunetul la click, altfel unele browsere (Safari) îl blochează
+    if (game.hunt) { huntBlocked(); return; }
+    if (game.plant) { setGuide('Programul tău a mers deja. Acum atinge un cartonaș ca să ascunzi gândacul. 🐞', 'warn'); return; }
     if (!game.run && !startRun()) return;
     game.run.auto = true;
     if (game.run.paused) return; // eroul a ajuns la un personaj
@@ -2189,6 +2595,8 @@
 
   $('btn-step').addEventListener('click', function () {
     audioCtx();
+    if (game.hunt) { huntBlocked(); return; }
+    if (game.plant) return;
     if (!game.run) {
       if (!startRun()) return;
     } else {
@@ -2213,7 +2621,7 @@
   });
 
   $('btn-clear').addEventListener('click', function () {
-    if (!game.editor.count()) return;
+    if (!game.editor.count() || game.hunt || game.plant) return;
     showModal({
       title: 'Ștergi tot programul?',
       actions: [{ label: 'Nu', cls: 'btn-ghost' }, { label: 'Da, șterge', cls: 'btn-danger', onClick: function () { game.editor.clear(); } }]
@@ -3129,6 +3537,15 @@
       card.appendChild(mini);
     }
 
+    var isBug = Array.isArray(d.program); // Misiunea 5: gândacul de la Târgul gândăcilor
+    if (isBug) {
+      var lv = LEVELS.filter(function (l) { return l.id === d.level; })[0];
+      var bq = document.createElement('p');
+      bq.className = 'inv-q';
+      bq.textContent = '🐞 Gândac ascuns pe harta „' + (lv ? lv.name : '?') + '” (Misiunea 5) · ' +
+        (Array.isArray(d.bugs) && d.bugs.length > 1 ? '2 gândăcei' : '1 gândăcel');
+      card.appendChild(bq);
+    }
     var npc = d.npc && typeof d.npc === 'object' ? d.npc : null;
     if (npc) {
       var who = Workshop.NPC_WHO.some(function (x) { return x.who === npc.who; }) ? npc.who : '🧑';
@@ -3155,7 +3572,7 @@
           'Invenția „' + title + '” a fost respinsă. Copilul o poate schimba și trimite din nou.');
       }));
     }
-    actions.appendChild(teacherButton('✎ Editează texte', 'btn-ghost', function () { editInventionTexts(it, npc); }));
+    if (!isBug) actions.appendChild(teacherButton('✎ Editează texte', 'btn-ghost', function () { editInventionTexts(it, npc); }));
     card.appendChild(actions);
     return card;
   }
