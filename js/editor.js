@@ -29,6 +29,7 @@
   function condLabel(cond) {
     var p = root.Engine && root.Engine.parseCond(cond);
     if (!p) return 'alege…';
+    if (p.op === 'ltr') return 'ai litera ' + p.letter;
     return (p.op === 'not' ? 'nu ai ' : 'ai ') + p.items.map(function (x) {
       return (x.n > 1 ? x.n + ' ' : '') + root.Engine.ITEM_INFO[x.item].icon;
     }).join(' și ');

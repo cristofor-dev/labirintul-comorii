@@ -972,3 +972,35 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; }
 .bugfair-pick .btn { justify-content: flex-start; }
 .fair .fair-status { font-weight: 700; margin: 4px 0; }
 .game.planting .program-box { box-shadow: 0 0 0 3px #fde68a; }
+
+/* Misiunea 7 · Criptograful */
+.cell .fog.mist { background: linear-gradient(145deg, #e2e8f0, #cbd5e1); box-shadow: none; }
+.cell.letter .tile.ltr { font-weight: 900; font-size: calc(var(--cell) * .48); color: #0369a1; background: #e0f2fe; border-radius: 8px; padding: 0 .25em; box-shadow: 0 0 0 2px #7dd3fc; }
+.cell.letter.taken .tile { opacity: .25; }
+.cell.wordgate { background: #fef3c7; }
+.cell.wordgate.open .tile { opacity: .35; }
+.bp-letter { font-weight: 900; color: #0369a1; background: #e0f2fe; border-radius: 6px; padding: 0 .3em; }
+.cipher { display: grid; gap: 8px; padding: 10px 14px; border-radius: 16px; background: linear-gradient(160deg, #fffbeb, #fef3c7); border: 1px solid #f59e0b55; box-shadow: var(--sh-sm); }
+.ci-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ci-msg { display: flex; flex-wrap: wrap; gap: 6px; font-size: 1.4rem; }
+.ci-tok { background: #fff; border-radius: 10px; padding: 2px 8px; box-shadow: var(--sh-sm); }
+.ci-tok.portal { background: #ede9fe; }
+.ci-key { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ci-key small, .ci-word small { color: #92400e; }
+.ci-pair { background: #fff; border-radius: 8px; padding: 2px 8px; }
+.ci-pair.torn { background: repeating-linear-gradient(45deg, #fff, #fff 4px, #fde68a 4px, #fde68a 8px); }
+.ci-word b { font-size: 1.3rem; letter-spacing: .15em; color: #0369a1; }
+.wheel { display: block; width: min(320px, 80vw); margin: 8px auto; }
+.wheel .w-outer { fill: #e0f2fe; stroke: #0ea5e9; stroke-width: 3; }
+.wheel .w-inner { fill: #fef3c7; stroke: #f59e0b; stroke-width: 3; }
+.wheel .w-hub { fill: #fff; stroke: #cbd5e1; }
+.wheel .w-big { font: 900 17px Nunito, sans-serif; fill: #0369a1; }
+.wheel .w-small { font: 900 15px Nunito, sans-serif; fill: #92400e; }
+.wheel .w-turn { transition: transform .25s; }
+.wheel .w-steps { font: 900 26px Nunito, sans-serif; fill: #334155; }
+.w-ctrl { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+.cf-syms { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px 12px; }
+.cf-syms select { font-size: 1.3rem; }
+.modal .field { display: grid; gap: 4px; margin: 8px 0; text-align: left; }
+.modal .field span { font-weight: 700; font-size: .9rem; }
+.modal .field input, .modal .field select { font: inherit; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 10px; }

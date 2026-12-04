@@ -36,6 +36,10 @@
   // vopsea (după ea creionul desenează cu a doua culoare). Eroul desenează pe unde trece, iar desenul e
   // gata când a trecut pe toate pătrățelele modelului, cu culoarea bună. La desenul dictat
   // (map.dictation = true), modelul e ascuns: robotul desenează oriunde, iar la final se compară (judge).
+  // Criptograful (Misiunea 7): '*' literă (care literă e: map.letters, în ordinea citirii; intră în
+  // „rucsacul cu litere” st.letters, în ordinea în care calci), '=' poarta cu cuvânt (cuvântul: map.words,
+  // în ordinea citirii). Poarta se deschide doar dacă literele adunate sunt exact cuvântul, apoi le ia.
+  var ALPHABET = 'AĂÂBCDEFGHIÎJKLMNOPQRSȘTȚUVWXYZ';
   var BLOCKED = { '#': 1, P: 1, G: 1, Y: 1 };
   var HAZARDS = { L: 'lava', A: 'water', F: 'mimic', R: 'broken' };
   var PUSH = { '^': 0, '>': 1, v: 2, '<': 3 };
@@ -54,7 +58,7 @@
     '%': 'has:map', Z: 'has:lens', '4': 'has:feather', '5': 'has:yarn', '6': 'has:acorn' };
   var OPENS = { X: 1, H: 1, '1': 1, '2': 1, '3': 1, '%': 1 }; // uși care rămân deschise după ce treci
   var MEETS = { Z: 1, J: 1, '4': 1, '5': 1, '6': 1 }; // personaje la care calci (ca martorii 'N')
-  var KEEP = { Y: 1, X: 1, H: 1, '1': 1, '2': 1, '3': 1, d: 1, '%': 1, Z: 1, J: 1, '4': 1, '5': 1, '6': 1, '#': 1, T: 1, P: 1, L: 1, A: 1, B: 1, D: 1, E: 1, Q: 1, K: 1, U: 1, M: 1, O: 1, I: 1, C: 1, F: 1, N: 1, W: 1, G: 1, R: 1, '>': 1, '<': 1, '^': 1, v: 1 };
+  var KEEP = { Y: 1, X: 1, H: 1, '1': 1, '2': 1, '3': 1, d: 1, '%': 1, Z: 1, J: 1, '4': 1, '5': 1, '6': 1, '#': 1, T: 1, P: 1, L: 1, A: 1, B: 1, D: 1, E: 1, Q: 1, K: 1, U: 1, M: 1, O: 1, I: 1, C: 1, F: 1, N: 1, W: 1, G: 1, R: 1, '>': 1, '<': 1, '^': 1, v: 1, '*': 1, '=': 1 };
   var INK = { D: 1, E: 2 }; // culoarea cerută de fiecare linie a modelului
 
   // Harta unei variante: fiecare '?' primește, în ordinea citirii, câte un caracter din „variant”.
@@ -66,8 +70,11 @@
   }
 
   // variant (opțional) = ce se află sub căsuțele '?'; map.hidden ține minte care sunt ele
-  function parseGrid(rows, variant) {
-    var start = null, treasure = null, ink = 0, coins = 0, portals = [], hidden = {};
+  // def (opțional) = harta din levels.js: letters (șir sau { varianta: șir }) și words pentru Misiunea 7
+  function parseGrid(rows, variant, def) {
+    var start = null, treasure = null, ink = 0, coins = 0, portals = [], hidden = {}, letterAt = {}, wordAt = {};
+    var letters = def && def.letters ? (typeof def.letters === 'string' ? def.letters : def.letters[variant] || '') : '';
+    var words = (def && def.words) || [], nl = 0, nw = 0;
     rows.forEach(function (line, r) {
       line.split('').forEach(function (ch, c) { if (ch === '?') hidden[r + ',' + c] = 1; });
     });
@@ -79,13 +86,18 @@
         if (INK[ch]) ink++;
         if (ch === 'M') coins++;
         if (ch === 'O') portals.push({ r: r, c: c });
+        // la nivelele cu variante de litere, '?' ascunde o literă mică (de ex. 'a' = litera A)
+        if (def && def.variantLetters && hidden[r + ',' + c] && /[a-zăâîșț]/.test(ch)) { letterAt[r + ',' + c] = ch.toUpperCase(); return '*'; }
+        if (ch === '*') letterAt[r + ',' + c] = letters.charAt(nl++) || '?';
+        if (ch === '=') wordAt[r + ',' + c] = words[nw++] || '';
         return KEEP[ch] || ITEMS[ch] ? ch : '.';
       });
     });
     // la desen, startul face parte din model: eroul pune creionul pe hârtie acolo
     if (ink && start) { cells[start.r][start.c] = 'D'; ink++; }
     return { cells: cells, rows: cells.length, cols: cells[0].length, start: start, treasure: treasure,
-      drawing: ink, coins: coins, portals: portals, hidden: hidden };
+      drawing: ink, coins: coins, portals: portals, hidden: hidden,
+      letterAt: letterAt, wordAt: wordAt, fog: !!(def && def.fog) };
   }
 
   function inside(map, r, c) {
@@ -111,7 +123,7 @@
 
   function newState(map, dir) {
     var st = { map: map, r: map.start.r, c: map.start.c, dir: dir || 0, won: false, failed: null, steps: 0,
-      keys: 0, used: {}, crumbled: {}, coinsLeft: map.coins || 0, color: 1, bag: [] };
+      keys: 0, used: {}, crumbled: {}, coinsLeft: map.coins || 0, color: 1, bag: [], letters: [] };
     if (map.drawing) { st.drawn = {}; st.drawn[st.r + ',' + st.c] = 1; st.drawnCount = 1; }
     return st;
   }
@@ -119,8 +131,9 @@
   // Condițiile blocului „Dacă”: 'has:key' (ai 🔑), 'not:hammer' (nu ai 🔨), 'and:key+lamp' (ai 🔑 și 🔦).
   // Un număr după nume cere atâtea bucăți: 'has:note3' = ai 3 📜.
   function parseCond(cond) {
-    var m = /^(has|not|and):(.+)$/.exec(cond || '');
+    var m = /^(has|not|and|ltr):(.+)$/.exec(cond || '');
     if (!m) return null;
+    if (m[1] === 'ltr') return ALPHABET.indexOf(m[2]) >= 0 && m[2].length === 1 ? { op: 'ltr', letter: m[2] } : null;
     var items = m[2].split('+').map(function (part) {
       var p = /^([a-z]+?)(\d*)$/.exec(part);
       return p && ITEM_INFO[p[1]] ? { item: p[1], n: p[2] ? +p[2] : 1 } : null;
@@ -136,6 +149,7 @@
   function testCond(st, cond) {
     var p = parseCond(cond);
     if (!p) return false;
+    if (p.op === 'ltr') return (st.letters || []).indexOf(p.letter) >= 0;
     var all = p.items.every(function (x) { return countItem(st, x.item) >= x.n; });
     return p.op === 'not' ? !all : all;
   }
@@ -157,7 +171,8 @@
       var fr = st.r, fc = st.c;
       var nr = fr + DR[d], nc = fc + DC[d], k = nr + ',' + nc;
       var ch = cellAt(st, nr, nc);
-      if (BLOCKED[ch] || (ch === 'U' && !st.keys) || (REQ[ch] && !testCond(st, REQ[ch]))) {
+      var wordOk = ch !== '=' || st.letters.join('') === st.map.wordAt[k];
+      if (BLOCKED[ch] || !wordOk || (ch === 'U' && !st.keys) || (REQ[ch] && !testCond(st, REQ[ch]))) {
         if (forced) return; // alunecarea / împingerea se oprește la obstacol
         st.failed = 'bump';
         st.bumped = ch; // '#' zid, 'P' bolovan, 'U' poartă încuiată, 'G' paznic
@@ -166,6 +181,7 @@
       }
       var ev = { id: node.id, kind: forced ? 'slide' : 'move', r: nr, c: nc };
       if (ch === 'U') { st.keys--; st.used[k] = 1; ev.gate = true; } // cheia descuie poarta
+      if (ch === '=') { st.used[k] = 1; ev.wordGate = st.letters.join(''); st.letters = []; } // cuvântul deschide poarta
       if (st.map.cells[fr][fc] === 'C') { st.crumbled[fr + ',' + fc] = 1; ev.crumble = { r: fr, c: fc }; }
       st.r = nr;
       st.c = nc;
@@ -200,6 +216,7 @@
           return;
         }
       }
+      if (ch === '*') { st.letters.push(st.map.letterAt[k]); st.used[k] = 1; ev.letter = st.map.letterAt[k]; }
       if (ch === 'K') { st.keys++; st.used[k] = 1; ev.key = true; }
       if (ITEMS[ch]) { st.bag.push(ITEMS[ch]); st.used[k] = 1; ev.item = ITEMS[ch]; } // intră singur în rucsac
       if (OPENS[ch]) { st.used[k] = 1; ev.door = ch; }
@@ -403,11 +420,19 @@
     while (!gen.next().done) { /* consumă pașii */ }
     if (map.dictation && !st.failed) judge(st);
     return { won: st.won, extra: !!st.extra, vague: st.vague || null, coinsLeft: st.coinsLeft,
-      missing: st.missing ? st.missing.length : 0, extraCells: st.extraCells ? st.extraCells.length : 0, failed: st.failed || (st.won ? null : 'ended'), hazard: st.hazard || null, bumped: st.bumped || null, noTarget: st.noTarget || null, noTool: st.noTool || null, bag: st.bag.slice(), r: st.r, c: st.c, steps: st.steps };
+      missing: st.missing ? st.missing.length : 0, extraCells: st.extraCells ? st.extraCells.length : 0, failed: st.failed || (st.won ? null : 'ended'), hazard: st.hazard || null, bumped: st.bumped || null, noTarget: st.noTarget || null, noTool: st.noTool || null, bag: st.bag.slice(), letters: st.letters.slice(), r: st.r, c: st.c, steps: st.steps };
+  }
+
+  // Cifrul lui Cezar pe alfabetul românesc (31 de litere): fiecare literă „fuge” n pași înainte.
+  function caesar(word, n) {
+    return String(word).toUpperCase().split('').map(function (ch) {
+      var i = ALPHABET.indexOf(ch);
+      return i < 0 ? ch : ALPHABET.charAt(((i + n) % 31 + 31) % 31);
+    }).join('');
   }
 
   var api = {
-    DR: DR, DC: DC, CONTAINERS: CONTAINERS, VAGUE: VAGUE, STEP_LIMIT: STEP_LIMIT, judge: judge,
+    ALPHABET: ALPHABET, caesar: caesar, DR: DR, DC: DC, CONTAINERS: CONTAINERS, VAGUE: VAGUE, STEP_LIMIT: STEP_LIMIT, judge: judge,
     ITEMS: ITEMS, ITEM_INFO: ITEM_INFO, REQ: REQ, parseCond: parseCond, testCond: testCond, countItem: countItem, parseGrid: parseGrid, fillGrid: fillGrid, isOpen: isOpen, cellAt: cellAt, INK: INK, hazardAt: hazardAt, newState: newState, run: runList,
     countBlocks: countBlocks, usedTypes: usedTypes, makeNode: makeNode,
     fromCompact: fromCompact, runToEnd: runToEnd

@@ -375,7 +375,28 @@ create table if not exists public.invention_solves (
 -- Misiunea 5: Târgul gândăcilor folosește același tabel, cu workshop = 50 (nivelul 50).
 -- Pe o bază mai veche, regula de mai sus era „between 51 and 60”; o înlocuim.
 alter table public.inventions drop constraint if exists inventions_workshop_check;
-alter table public.inventions add constraint inventions_workshop_check check (workshop between 50 and 60);
+alter table public.inventions add constraint inventions_workshop_check check (workshop between 50 and 60 or workshop = 70);
+
+-- Misiunea 7: Târgul cifrurilor, cu workshop = 70. Drumul cifrat al unei hărți din misiune (nivelele 61–64),
+-- cheia cu simbolurile copilului și parola cifrată (Cifrul lui Cezar pe 31 de litere). Parola e scrisă liber,
+-- de aceea trece pe la profesor înainte să ajungă la colegi.
+create or replace function public.cipher_check(p_data jsonb)
+returns void language plpgsql immutable set search_path = public as $$
+begin
+  if p_data is null or jsonb_typeof(p_data) <> 'object' then raise exception 'Cifru gol.' using errcode = '22023'; end if;
+  if length(btrim(coalesce(p_data->>'title', ''))) not between 1 and 40 then
+    raise exception 'Numele cifrului trebuie să aibă 1–40 de litere.' using errcode = '22023';
+  end if;
+  if coalesce((p_data->>'level')::int, 0) not between 61 and 64 then raise exception 'Hartă necunoscută.' using errcode = '22023'; end if;
+  if coalesce(p_data->>'word', '') !~ '^[A-ZĂÂÎȘȚ]{1,12}$' or coalesce(p_data->>'secret', '') !~ '^[A-ZĂÂÎȘȚ]{1,12}$' then
+    raise exception 'Parola are 1–12 litere.' using errcode = '22023';
+  end if;
+  if coalesce((p_data->>'shift')::int, 0) not between 1 and 30 then raise exception 'Pașii sunt între 1 și 30.' using errcode = '22023'; end if;
+  if jsonb_typeof(p_data->'key') <> 'object' or jsonb_typeof(p_data->'message') <> 'array'
+     or jsonb_array_length(p_data->'message') not between 1 and 40 then
+    raise exception 'Drumul cifrat nu e bun.' using errcode = '22023';
+  end if;
+end $$;
 
 alter table public.inventions       enable row level security;
 alter table public.invention_solves enable row level security;
@@ -461,12 +482,12 @@ end $$;
 create or replace function public.invention_save(p_name text, p_workshop int, p_data jsonb)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare
-  st text := case when p_workshop in (50, 60) then 'pending' else 'draft' end;
+  st text := case when p_workshop in (50, 60, 70) then 'pending' else 'draft' end;
   cls int;
   r public.inventions;
 begin
-  if p_workshop not between 50 and 60 then raise exception 'Atelier necunoscut.' using errcode = '22023'; end if;
-  if p_workshop = 50 then perform public.bug_check(p_data); else perform public.invention_check(p_data); end if;
+  if p_workshop not between 50 and 60 and p_workshop <> 70 then raise exception 'Atelier necunoscut.' using errcode = '22023'; end if;
+  if p_workshop = 50 then perform public.bug_check(p_data); elsif p_workshop = 70 then perform public.cipher_check(p_data); else perform public.invention_check(p_data); end if;
   insert into public.students (name) values (p_name) on conflict (name) do nothing;
   select class_id into cls from public.students where name = p_name;
   insert into public.inventions as i (author, class_id, workshop, title, data, status)
@@ -488,7 +509,7 @@ returns jsonb language sql stable security definer set search_path = public as $
   from public.inventions i
   join public.students a on a.name = i.author
   join public.students me on me.name = p_name
-  where i.workshop in (50, 60) and i.status = 'approved' and i.author <> p_name
+  where i.workshop in (50, 60, 70) and i.status = 'approved' and i.author <> p_name
     and a.class_id is not distinct from me.class_id
 $$;
 
@@ -500,7 +521,7 @@ begin
     select 1 from public.inventions i
     join public.students a on a.name = i.author
     join public.students me on me.name = p_name
-    where i.id = p_id and i.workshop in (50, 60) and i.status = 'approved' and i.author <> p_name
+    where i.id = p_id and i.workshop in (50, 60, 70) and i.status = 'approved' and i.author <> p_name
       and a.class_id is not distinct from me.class_id) then
     return false;
   end if;
@@ -520,7 +541,9 @@ returns jsonb language sql stable security definer set search_path = public as $
     'solved', (select count(*) from public.invention_solves v join public.inventions i on i.id = v.invention_id
                where v.solver = p_name and i.workshop = 60),
     'solvedBugs', (select count(*) from public.invention_solves v join public.inventions i on i.id = v.invention_id
-               where v.solver = p_name and i.workshop = 50))
+               where v.solver = p_name and i.workshop = 50),
+    'solvedCiphers', (select count(*) from public.invention_solves v join public.inventions i on i.id = v.invention_id
+               where v.solver = p_name and i.workshop = 70))
 $$;
 
 -- Profesorul: invențiile trimise la târg (atelierul 10) din clasele lui.
@@ -535,7 +558,7 @@ begin
       'solvers', (select count(*) from public.invention_solves v where v.invention_id = i.id))
     order by (i.status = 'pending') desc, i.updated_at desc)
     from public.inventions i join public.students s on s.name = i.author
-    where i.workshop in (50, 60) and i.status <> 'draft' and public.staff_can_see(tid, s.class_id)), '[]'::jsonb);
+    where i.workshop in (50, 60, 70) and i.status <> 'draft' and public.staff_can_see(tid, s.class_id)), '[]'::jsonb);
 end $$;
 
 create or replace function public.staff_invention_status(p_user text, p_password text, p_id int, p_status text)
@@ -548,7 +571,7 @@ begin
   end if;
   update public.inventions i set status = p_status, updated_at = now()
   from public.students s
-  where i.id = p_id and i.workshop in (50, 60) and s.name = i.author and public.staff_can_see(tid, s.class_id);
+  where i.id = p_id and i.workshop in (50, 60, 70) and s.name = i.author and public.staff_can_see(tid, s.class_id);
   if not found then raise exception 'Invenția nu există sau nu e într-o clasă a ta.' using errcode = '42501'; end if;
 end $$;
 

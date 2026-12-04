@@ -40,7 +40,7 @@
   function failingVariant(program, level) {
     var m = level.maps[0], list = variantsOf(level);
     for (var i = 0; i < list.length; i++) {
-      if (!Engine.runToEnd(program, Engine.parseGrid(m.grid, list[i]), m.dir).won) return list[i] === undefined ? '' : list[i];
+      if (!Engine.runToEnd(program, Engine.parseGrid(m.grid, list[i], m), m.dir).won) return list[i] === undefined ? '' : list[i];
     }
     return null;
   }

@@ -13,7 +13,7 @@ function fail(level, msg) {
 }
 
 Levels.LEVELS.forEach(function (level) {
-  if (level.workshop || level.bugFair) return; // Târgul gândăcilor (M5) și atelierele Misiunii 6 n-au hartă și soluție: le verificăm mai jos, prin Workshop
+  if (level.workshop || level.bugFair || level.cipherFair) return; // Târgul gândăcilor (M5) și atelierele Misiunii 6 n-au hartă și soluție: le verificăm mai jos, prin Workshop
   var program = Engine.fromCompact(level.solution);
   var blocks = Engine.countBlocks(program);
   if (blocks > level.optimal) fail(level, 'soluția are ' + blocks + ' blocuri, optim ' + level.optimal);
@@ -51,7 +51,7 @@ function checkConds(level, program) {
 }
 
 function checkMap(level, program, m, i, variant) {
-    var map = Engine.parseGrid(m.grid, variant);
+    var map = Engine.parseGrid(m.grid, variant, m);
     map.dictation = !!level.dictation;
     if (level.dictation && !map.drawing) fail(level, 'desenul dictat fără model');
     if (level.round1 && !Engine.VAGUE[level.round1]) fail(level, 'runda 1 fără instrucțiune vagă');
@@ -66,7 +66,7 @@ function checkMap(level, program, m, i, variant) {
 
 // programul „doar cu săgeți” copiat după o rulare: pașii unei variante, fără „Dacă”
 function trace(program, m, variant) {
-  var st = Engine.newState(Engine.parseGrid(m.grid, variant), m.dir), out = [], DIRS = ['up', 'right', 'down', 'left'];
+  var st = Engine.newState(Engine.parseGrid(m.grid, variant, m), m.dir), out = [], DIRS = ['up', 'right', 'down', 'left'];
   var gen = Engine.run(program, st), step = gen.next();
   while (!step.done) {
     if (step.value.kind === 'move' || step.value.kind === 'win') out.push([DIRS[st.dir]]);
@@ -80,7 +80,7 @@ function checkEncounters(level, program, m) {
   var holes = m.grid.join('').split('?').length - 1;
   m.variants.forEach(function (v) {
     if (v.length !== holes) fail(level, 'varianta ' + v + ' nu are ' + holes + ' căsuțe');
-    var map = Engine.parseGrid(m.grid, v);
+    var map = Engine.parseGrid(m.grid, v, m);
     map.cells.forEach(function (row, r) {
       row.forEach(function (ch, c) {
         if (NPC_CHARS.indexOf(ch) < 0) return;
@@ -90,7 +90,7 @@ function checkEncounters(level, program, m) {
     });
     var arrows = trace(program, m, v);
     if (!Engine.runToEnd(arrows, map, m.dir).won) fail(level, 'pașii copiați nu merg nici pe varianta lor (' + v + ')');
-    var lucky = m.variants.every(function (o) { return Engine.runToEnd(arrows, Engine.parseGrid(m.grid, o), m.dir).won; });
+    var lucky = m.variants.every(function (o) { return Engine.runToEnd(arrows, Engine.parseGrid(m.grid, o, m), m.dir).won; });
     if (lucky && m.variants.length > 1) fail(level, 'varianta ' + v + ' se poate rezolva fără „Dacă”');
   });
 }
@@ -99,7 +99,7 @@ function checkNpcs(level) {
   var m = level.maps[0];
   level.npcs.forEach(function (n) {
     var found = (m.variants || [undefined]).some(function (v) {
-      return NPC_CHARS.indexOf(Engine.parseGrid(m.grid, v).cells[n.at[0]][n.at[1]]) >= 0;
+      return NPC_CHARS.indexOf(Engine.parseGrid(m.grid, v, m).cells[n.at[0]][n.at[1]]) >= 0;
     });
     if (!found) fail(level, n.name + ' nu stă pe o căsuță de personaj');
     if (!n.who || !n.name || !n.say) fail(level, n.name + ': lipsesc textele');

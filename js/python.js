@@ -44,6 +44,7 @@
   function condParts(cond) {
     var p = Engine.parseCond(cond);
     if (!p) return [K('False')];
+    if (p.op === 'ltr') return [S(p.letter), T(' '), K('in'), T(' litere')];
     var parts = [];
     p.items.forEach(function (x, i) {
       var name = Engine.ITEM_INFO[x.item].py;
@@ -57,6 +58,7 @@
   function condText(cond) {
     var p = Engine.parseCond(cond);
     if (!p) return 'alege ce cauți în rucsac';
+    if (p.op === 'ltr') return 'ai litera ' + p.letter;
     return (p.op === 'not' ? 'nu ai ' : 'ai ') + p.items.map(function (x) {
       return (x.n > 1 ? x.n + ' ' : '') + Engine.ITEM_INFO[x.item].icon;
     }).join(' și ');
@@ -142,8 +144,8 @@
       var letters = (ctx.grid || []).join('') + ((ctx.variants || []).join(''));
       var found = {};
       letters.split('').forEach(function (ch) { if (Engine.ITEMS[ch]) found[ch] = Engine.ITEMS[ch]; });
-      var bag = used.if || used.ifElse || Object.keys(found).length > 0 || /[XHYZJ%d1-6]/.test((ctx.grid || []).join(''));
-      if (bag) bagDefs(out, ctx.grid, found);
+      var bag = used.if || used.ifElse || Object.keys(found).length > 0 || /[XHYZJ%d1-6*=]/.test((ctx.grid || []).join(''));
+      if (bag) bagDefs(out, ctx.grid, found, ctx);
       if (used.talk) actionDef(out, 'vorbeste', bag ? 'paznicul te lasă să treci (dacă ai insigna)' : 'paznicul de alături se dă la o parte');
       if (used.fix) actionDef(out, 'repara', bag ? 'cu ciocanul, podul rupt de alături devine drum' : 'podul rupt de alături devine drum');
       add(out, 0, []);
@@ -156,8 +158,20 @@
     return out;
   }
 
-  function bagDefs(out, grid, found) {
+  function bagDefs(out, grid, found, ctx) {
     add(out, 0, [T('rucsac = []')]);
+    // Misiunea 7: literele de pe hartă ('*'), cele de sub „?” (litere mici) și porțile cu parolă ('=')
+    var spots = [];
+    grid.forEach(function (row, r) {
+      row.split('').forEach(function (ch, c) { if (ch === '*') spots.push([c, r, (ctx.map.letterAt || {})[r + ',' + c] || '?']); });
+    });
+    var lettersOn = spots.length > 0 || /=/.test(grid.join(''));
+    if (lettersOn) {
+      add(out, 0, [T('litere = []')]);
+      add(out, 0, [T('pe_harta = {' + (spots.length ? '' : '}'))]);
+      spots.forEach(function (x) { add(out, 1, [T('(' + x[0] + ', ' + x[1] + '): '), S(x[2]), T(',')]); });
+      if (spots.length) add(out, 0, [T('}')]);
+    }
     add(out, 0, [T('teren = [')]);
     grid.forEach(function (row) { add(out, 1, [S(row), T(',')]); });
     add(out, 0, [T(']')]);
@@ -176,6 +190,16 @@
     add(out, 1, [K('if'), T(' ce '), K('in'), T(' obiecte '), K('and'), T(' (x, y) '), K('not in'), T(' luate:')]);
     add(out, 2, [T('luate.add((x, y))')]);
     add(out, 2, [T('rucsac.append(obiecte[ce])')]);
+    if (lettersOn) {
+      add(out, 1, [K('if'), T(' (x, y) '), K('in'), T(' pe_harta '), K('and'), T(' (x, y) '), K('not in'), T(' luate:')]);
+      add(out, 2, [T('luate.add((x, y))')]);
+      add(out, 2, [T('litere.append(pe_harta[(x, y)])')]);
+      add(out, 1, [K('if'), T(' ce.islower() '), K('and'), T(' ce '), K('not in'), T(' obiecte '), K('and'), T(' (x, y) '), K('not in'), T(' luate:  '), C('litera de sub „?”')]);
+      add(out, 2, [T('luate.add((x, y))')]);
+      add(out, 2, [T('litere.append(ce.upper())')]);
+      add(out, 1, [K('if'), T(' ce == '), S('='), T(':  '), C('poarta ia parola din rucsac')]);
+      add(out, 2, [T('litere.clear()')]);
+    }
     if (grid.join('').indexOf('J') >= 0) {
       add(out, 1, [K('if'), T(' ce == '), S('J'), T(' '), K('and'), T(' '), S('ghinda'), T(' '), K('in'), T(' rucsac:  '), C('veverița face schimb')]);
       add(out, 2, [T('rucsac.remove('), S('ghinda'), T(')')]);

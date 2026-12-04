@@ -25,12 +25,16 @@
     { id: 5, number: 5, name: 'Vânătorul de bug-uri', color: '#ef4444', icon: '🐞', available: true,
       intro: 'Gândăceii s-au strecurat în programe! Un vânător nu ghicește: urmărește programul pas cu pas și arată cu degetul unde stă gândacul, înainte să pornească robotul.' },
     { id: 6, number: 6, name: 'Inventatorul', color: '#8b5cf6', icon: '💡', available: true,
-      intro: 'Acum tu ești cel care face nivelele! În fiecare atelier primești o piesă nouă în trusă. Desenezi harta, o testezi cu un program, iar la final îți duci invenția la târgul clasei.' }
+      intro: 'Acum tu ești cel care face nivelele! În fiecare atelier primești o piesă nouă în trusă. Desenezi harta, o testezi cu un program, iar la final îți duci invenția la târgul clasei.' },
+    { id: 7, number: 7, name: 'Criptograful', color: '#0ea5e9', icon: '🔐', available: true,
+      intro: 'Bufnița îți trimite mesaje secrete! Un criptograf descifrează mesajul cu cheia potrivită înainte să pornească, fiindcă pe hartă e ceață și nu vezi drumul.' }
   ];
 
   var MOVE_ABS = ['up', 'down', 'left', 'right'];
   var BAG = MOVE_ABS.concat(['repeat', 'repeatUntil', 'if']); // Misiunea 4: rucsacul detectivului
   var BAG_ELSE = BAG.concat(['ifElse']);
+  // Misiunea 7: simbolurile scrisorii cifrate → săgeți
+  var CIPHER_KEY = { '⭐': 'up', '🍄': 'down', '🐟': 'left', '🌙': 'right' };
   var WORKSHOP_BLOCKS = MOVE_ABS.concat(['repeat', 'repeatUntil']); // Misiunea 6, atelierele 1–7
 
   var LEVELS = [
@@ -714,7 +718,133 @@
       blocks: BAG_ELSE, conds: ['has:key', 'not:key', 'has:lamp', 'not:lamp'], optimal: null, maxBlocks: null, maps: [] },
     { id: 60, world: 6, workshop: 10, name: 'Târgul invențiilor', icon: '🎪',
       hint: 'Toată trusa e a ta! Fă cea mai bună invenție și trimite-o la târgul clasei.',
-      blocks: BAG_ELSE, conds: ['has:key', 'not:key', 'has:lamp', 'not:lamp'], optimal: null, maxBlocks: null, maps: [] }
+      blocks: BAG_ELSE, conds: ['has:key', 'not:key', 'has:lamp', 'not:lamp'], optimal: null, maxBlocks: null, maps: [] },
+
+    // ---------------- Misiunea 7 (Criptograful), id 61–70 ----------------
+    // cipher = scrisoarea Bufniței, afișată lângă hartă (app.js, „Scrisoarea cifrată”):
+    //   key = simbol → săgeată; hide = simbolurile rupte din cheie (copilul le deduce);
+    //   message = drumul cifrat ('3⭐' = de 3 ori ⭐, '🌀' = portal); mirror = după portal simbolurile înseamnă invers;
+    //   words = parolele porților, cifrate cu Cifrul lui Cezar (shift = câți pași au fugit literele; null = îl spune un personaj).
+    // Pe hartă (vezi engine.js): '*' literă (maps[].letters), '=' poarta cu cuvânt (maps[].words), fog = ceață.
+    { id: 61, world: 7, name: 'Prima scrisoare cifrată', icon: '🌫️',
+      hint: 'E ceață pe hartă! Bufnița ți-a trimis drumul într-o scrisoare cifrată. Folosește cheia ca să afli ce înseamnă fiecare simbol.',
+      blocks: MOVE_ABS, optimal: 7, maxBlocks: null,
+      cipher: { key: CIPHER_KEY, message: ['🌙', '🌙', '🍄', '🍄', '🌙', '🌙', '🍄'] },
+      maps: [{ dir: 1, fog: true, grid: [
+        '#######',
+        '#S.M###',
+        '###.###',
+        '###.M.#',
+        '#####T#',
+        '#######'] }],
+      solution: [['right'], ['right'], ['down'], ['down'], ['right'], ['right'], ['down']] },
+    { id: 62, world: 7, name: 'Cheia ruptă', icon: '🧩',
+      hint: 'Cheia s-a rupt și lipsește un simbol! Uită-te ce simboluri ai deja în cheie: ce direcție a rămas?',
+      blocks: MOVE_ABS, optimal: 10, maxBlocks: null,
+      cipher: { key: CIPHER_KEY, hide: ['🐟'], message: ['🐟', '🐟', '🐟', '🍄', '🍄', '🌙', '🌙', '🌙', '🌙', '🍄'] },
+      maps: [{ dir: 3, fog: true, grid: [
+        '#######',
+        '#...S##',
+        '#.#####',
+        '#...M.#',
+        '#####T#',
+        '#######'] }],
+      solution: [['left'], ['left'], ['left'], ['down'], ['down'], ['right'], ['right'], ['right'], ['right'], ['down']] },
+    { id: 63, world: 7, name: 'Mesajul comprimat', icon: '🧊',
+      hint: 'Bufnița a scris mai scurt: „3🌙” înseamnă că simbolul se repetă de 3 ori. Ce bloc face același lucru? Atenție la gheață!',
+      blocks: MOVE_ABS.concat(['repeat']), optimal: 6, maxBlocks: null,
+      cipher: { key: CIPHER_KEY, message: ['3🌙', '3🍄', '🌙', '🍄'] },
+      maps: [{ dir: 1, fog: true, grid: [
+        '#########',
+        '#S...####',
+        '####.####',
+        '####.####',
+        '####.II.#',
+        '#######T#',
+        '#########'] }],
+      solution: [['repeat', 3, [['right']]], ['repeat', 3, [['down']]], ['right'], ['down']] },
+    { id: 64, world: 7, name: 'Cheia de oglindă', icon: '🌀',
+      hint: 'După portal, cheia se întoarce ca în oglindă: fiecare simbol înseamnă direcția opusă. Citește scrisoarea în două bucăți.',
+      blocks: MOVE_ABS.concat(['repeat']), optimal: 8, maxBlocks: null,
+      cipher: { key: CIPHER_KEY, mirror: true, message: ['🌙', '🌙', '🌀', '🍄', '🍄', '🐟', '🐟', '⭐', '⭐'] },
+      maps: [{ dir: 1, fog: true, grid: [
+        '#########',
+        '#S.O#####',
+        '#####...#',
+        '#####.#.#',
+        '#####O#T#',
+        '#########'] }],
+      solution: [['repeat', 2, [['right']]], ['repeat', 2, [['up']]], ['repeat', 2, [['right']]], ['repeat', 2, [['down']]]] },
+    { id: 65, world: 7, name: 'Prima poartă cu cifru', icon: '🚪',
+      hint: 'Poarta 🚪 se deschide doar cu parola. Literele pe care calci intră în rucsac, în ordine. Descifrează parola cu roata 🎡.',
+      blocks: MOVE_ABS.concat(['repeat']), optimal: 2, maxBlocks: null,
+      cipher: { words: [{ text: 'ȘPM', shift: 1 }] },
+      maps: [{ dir: 1, letters: 'SOL', words: ['SOL'], grid: [
+        '##########',
+        '#S*.*.*=T#',
+        '##########'] }],
+      solution: [['repeat', 7, [['right']]]] },
+    { id: 66, world: 7, name: 'Martorul cu cheia', icon: '🪵',
+      hint: 'Câți pași au fugit literele? Asta știe doar martorul. Treci întâi pe la el, apoi folosește roata 🎡.',
+      blocks: MOVE_ABS.concat(['repeat']), optimal: 4, maxBlocks: null,
+      cipher: { words: [{ text: 'FBO', shift: null }] },
+      maps: [{ dir: 1, letters: 'CALFBO', words: ['CAL'], grid: [
+        '##########',
+        '#SN*C*.*.#',
+        '#.######.#',
+        '#.*.*.*..#',
+        '########=#',
+        '########T#',
+        '##########'] }],
+      npcs: [{ at: [1, 2], who: '🦉', name: 'Bufnița de pază',
+        say: 'Psst! Am un secret pentru tine.',
+        task: { type: 'quiz', q: 'Literele parolei au fugit 3 pași înainte în alfabet. Cum le aduci înapoi?',
+          options: ['3 pași înapoi', '3 pași înainte', '1 pas înapoi'], answer: 0,
+          hint: 'Dacă cineva a fugit înainte, cum se întoarce?' },
+        clue: 'Literele parolei au fugit 3 pași. Întoarce-le cu roata!' }],
+      solution: [['repeat', 7, [['right']]], ['repeat', 4, [['down']]]] },
+    { id: 67, world: 7, name: 'Literele în ordine', icon: '➡️',
+      hint: 'Literele intră în rucsac în ordinea în care le calci, iar parola cere o anumită ordine. Plănuiește drumul înainte. Săgețile magice te împing!',
+      blocks: MOVE_ABS.concat(['repeat']), optimal: 12, maxBlocks: null,
+      cipher: { words: [{ text: 'PQȘ', shift: 2 }] },
+      maps: [{ dir: 0, letters: 'NOR', words: ['NOR'], grid: [
+        '#########',
+        '#*.....*#',
+        '#....S<.#',
+        '#*.....=#',
+        '#######T#',
+        '#########'] }],
+      solution: [['up'], ['repeat', 4, [['left']]], ['repeat', 6, [['right']]], ['down'], ['repeat', 5, [['left']]], ['down'], ['repeat', 6, [['right']]], ['down']] },
+    { id: 68, world: 7, name: 'Literele false', icon: '👀',
+      hint: 'Pe hartă sunt și litere care nu sunt în parolă. Una călcată greșit îți strică parola! Descifrează înainte să scrii programul. Atenție la comoara falsă.',
+      blocks: MOVE_ABS.concat(['repeat']), optimal: 12, maxBlocks: null,
+      cipher: { words: [{ text: 'NĂS', shift: 1 }] },
+      maps: [{ dir: 1, letters: 'MĂRNAS', words: ['MAR'], grid: [
+        '#########',
+        '#S*.*.*.#',
+        '#.#.#.#.#',
+        '#F*.*.*.#',
+        '#######=#',
+        '#######T#',
+        '#########'] }],
+      solution: [['repeat', 2, [['right']]], ['repeat', 2, [['down']]], ['repeat', 2, [['right']]], ['repeat', 2, [['up']]], ['repeat', 2, [['right']]], ['repeat', 4, [['down']]]] },
+    { id: 69, world: 7, name: 'Seiful Bufniței', icon: '👑',
+      hint: 'Totul la un loc: ceață, două parole și o căsuță „?” care ascunde altă literă la fiecare pornire. Ai la dispoziție „Dacă ai … altfel” cu litere.',
+      blocks: MOVE_ABS.concat(['repeat', 'ifElse']), conds: ['ltr:A', 'ltr:E', 'ltr:O'], optimal: 11, maxBlocks: 13,
+      cipher: { key: CIPHER_KEY, message: ['5🌙', '❓'],
+        words: [{ label: 'Poarta din mijloc', text: 'QW', shift: 2 }, { label: 'Poarta de sus', text: 'C', shift: 4 }, { label: 'Poarta de jos', text: 'I', shift: 4 }] },
+      maps: [{ dir: 1, fog: true, variantLetters: true, letters: 'OU', words: ['A', 'OU', 'E'], variants: ['a', 'e'], grid: [
+        '##########',
+        '######=..#',
+        '#S**=.?#T#',
+        '######=..#',
+        '##########'] }],
+      solution: [['repeat', 5, [['right']]], ['ifElse', 'ltr:A', [['up'], ['repeat', 2, [['right']]], ['down']], [['down'], ['repeat', 2, [['right']]], ['up']]]] },
+    // Târgul cifrurilor: copilul alege una dintre hărțile cu drum cifrat (61–64), scrie programul, își alege
+    // simbolurile și o parolă, iar colegii descifrează drumul și parola (vezi app.js, „Târgul cifrurilor”).
+    { id: 70, world: 7, cipherFair: true, name: 'Târgul cifrurilor', icon: '🎪',
+      hint: 'Acum tu ești Bufnița! Alege o hartă, scrie drumul, inventează-ți simbolurile și o parolă secretă pentru colegi.',
+      blocks: MOVE_ABS.concat(['repeat']), optimal: null, maxBlocks: null, maps: [] }
   ];
 
   // Dosarele detectivului (Misiunea 4): provocări care recapitulează misiunile de dinainte.

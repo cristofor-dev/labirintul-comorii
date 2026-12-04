@@ -495,12 +495,13 @@
         (l.icon ? '<span class="lvl-icon" title="Surpriza nivelului">' + l.icon + '</span>' : '') +
         '<span class="lvl-stars">' + starsHtml(prog ? prog.stars : 0) + '</span>' +
         (isNext ? '<span class="lvl-tag">Joacă</span>' : '');
-      b.addEventListener('click', function () { if (l.workshop) openAtelier(l.workshop); else if (l.bugFair) openBugFair(); else openLevel(l); });
+      b.addEventListener('click', function () { if (l.workshop) openAtelier(l.workshop); else if (l.bugFair) openBugFair(); else if (l.cipherFair) openCipherFair(); else openLevel(l); });
       grid.appendChild(b);
     });
     box.appendChild(sec);
     if (w.id === INVENTOR_WORLD) renderInventor(sec);
     if (w.id === BUG_WORLD) renderBugFair(sec);
+    if (w.id === CIPHER_WORLD) renderCipherFair(sec);
   }
 
   $('map-change-avatar').addEventListener('click', showAvatar);
@@ -850,7 +851,7 @@
 
   // aceeași hartă, cu altceva sub căsuțele „?” (fără variante, harta e cea din levels.js)
   function useVariant(v) {
-    game.map = Engine.parseGrid(game.level.maps[game.mapIndex].grid, v);
+    game.map = Engine.parseGrid(game.level.maps[game.mapIndex].grid, v, game.level.maps[game.mapIndex]);
     game.map.dictation = !!game.level.dictation;
   }
 
@@ -873,7 +874,7 @@
   function unluckyVariant(prog) {
     var m = game.level.maps[game.mapIndex];
     return (m.variants || []).filter(function (v) {
-      return !Engine.runToEnd(prog, Engine.parseGrid(m.grid, v), m.dir).won;
+      return !Engine.runToEnd(prog, Engine.parseGrid(m.grid, v, m), m.dir).won;
     })[0] || null;
   }
 
@@ -890,7 +891,7 @@
     N: ' npc', W: ' npc', G: ' npc guard', R: ' broken',
     Y: ' npc guard', Z: ' npc', J: ' npc', '4': ' npc', '5': ' npc', '6': ' npc',
     X: ' door', H: ' door archive', '1': ' door red', '2': ' door blue', '3': ' door notes', d: ' dark', '%': ' bushes',
-    '>': ' push', '<': ' push', '^': ' push', v: ' push' };
+    '>': ' push', '<': ' push', '^': ' push', v: ' push', '*': ' letter', '=': ' wordgate' };
   // ce se vede pe pătrățelele cu surprize
   var TILE_HTML = {
     K: '<span class="tile">🔑</span>', M: '<span class="tile">🪙</span>', O: '<span class="tile">🌀</span>',
@@ -916,6 +917,7 @@
     fillBoard(board, map, size, game.level.colors).id = 'hero';
     drawNpcs();
     renderEnvelope();
+    renderCipher();
     resetHero();
   }
 
@@ -943,6 +945,18 @@
   // „ceața”: căsuțele „?” se văd abia când eroul ajunge lângă ele
   function fogBoard() {
     qsa('#board .fog').forEach(function (f) { f.remove(); });
+    if (game.map.fog) { // Misiunea 7: ceață peste toată harta; se vede doar startul, comoara, literele și porțile
+      for (var r = 0; r < game.map.rows; r++) {
+        for (var c = 0; c < game.map.cols; c++) {
+          var ch = game.map.cells[r][c], k = r + ',' + c;
+          if (ch === 'T' || ch === '*' || ch === '=' || (r === game.map.start.r && c === game.map.start.c)) continue;
+          var mist = document.createElement('span');
+          mist.className = 'fog mist';
+          mist.setAttribute('aria-hidden', 'true');
+          if (!game.map.hidden[k]) cellEl(r, c).appendChild(mist);
+        }
+      }
+    }
     Object.keys(game.map.hidden || {}).forEach(function (k) {
       var rc = k.split(',').map(Number);
       var cell = cellEl(rc[0], rc[1]);
@@ -955,9 +969,9 @@
   }
 
   function revealAround(r, c) {
-    [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1]].forEach(function (d) {
+    [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1]].forEach(function (d, i) {
       var cell = cellEl(r + d[0], c + d[1]);
-      var f = cell && cell.querySelector('.fog');
+      var f = cell && cell.querySelector(i ? '.fog:not(.mist)' : '.fog');
       if (!f) return;
       f.classList.add('gone');
       setTimeout(function () { f.remove(); }, 300);
@@ -986,6 +1000,8 @@
           cell.innerHTML = '<img src="assets/comoara.svg" alt="Comoara">';
         }
         if (TILE_HTML[ch]) cell.innerHTML = TILE_HTML[ch];
+        if (ch === '*') cell.innerHTML = '<span class="tile ltr">' + esc(map.letterAt[r + ',' + c] || '?') + '</span>';
+        if (ch === '=') cell.innerHTML = '<span class="tile">🚪</span>';
         if (r === map.start.r && c === map.start.c) cell.classList.add('start');
         board.appendChild(cell);
       }
@@ -1028,16 +1044,20 @@
 
   // ---------- Rucsacul detectivului (Misiunea 4) ----------
   function hasBackpack() {
-    return !!(game && game.level.conds && game.level.conds.length);
+    return !!(game && ((game.level.conds && game.level.conds.length) || Object.keys(game.map.letterAt || {}).length));
   }
 
-  function renderBackpack(bag, fresh) {
+  function renderBackpack(bag, fresh, letters) {
     var el = $('backpack');
     if (!el) return;
     el.hidden = !hasBackpack();
     if (el.hidden) return;
+    letters = letters || [];
     var html = '<span class="bp-title"><span aria-hidden="true">🎒</span> Rucsac</span><span class="bp-items">';
-    if (!bag.length) html += '<span class="bp-empty">gol</span>';
+    if (!bag.length && !letters.length) html += '<span class="bp-empty">gol</span>';
+    letters.forEach(function (ch, i) {
+      html += '<span class="bp-item bp-letter' + (fresh && i === letters.length - 1 ? ' pop' : '') + '">' + esc(ch) + '</span>';
+    });
     bag.forEach(function (it, i) {
       var info = Engine.ITEM_INFO[it] || { icon: '❔', ro: it };
       html += '<span class="bp-item' + (fresh && i === bag.length - 1 ? ' pop' : '') + '" title="' + info.ro + '">' + info.icon + '</span>';
@@ -1120,7 +1140,7 @@
       placeHero(st.r, st.c, st.dir);
       markTrail(st.r, st.c, st.color);
       tileEffects(ev);
-      if (ev.item || ev.trade) renderBackpack(st.bag, true);
+      if (ev.item || ev.trade || ev.letter || ev.wordGate !== undefined) renderBackpack(st.bag, !!(ev.item || ev.trade || ev.letter), st.letters);
       revealAround(st.r, st.c);
     } else if (ev.kind === 'teleport') {
       teleportHero(ev, st);
@@ -1143,7 +1163,8 @@
     } else if (ev.kind === 'bump') {
       placeHero(st.r, st.c, st.dir);
       bumpHero(ev);
-      if (Engine.REQ[st.bumped]) shakeBackpack();
+      revealAround(ev.r, ev.c); // în ceață afli că acolo e zid
+      if (Engine.REQ[st.bumped] || st.bumped === '=') shakeBackpack();
     } else if (ev.kind === 'fall') {
       placeHero(st.r, st.c, st.dir);
       tileEffects(ev);
@@ -1229,6 +1250,7 @@
       if (el) { el.classList.add('taken'); }
       playDing(ev.coin ? 1320 : 880);
     }
+    if (ev.wordGate !== undefined) playDing(1100);
     if (ev.gate || ev.door) {
       game.tilesDirty = true;
       if (el) el.classList.add('open');
@@ -1456,6 +1478,67 @@
     }
   }
 
+  // ---------- Misiunea 7 · Scrisoarea cifrată și roata criptografului ----------
+  var ARROW_ICON = { up: '⬆️', down: '⬇️', left: '⬅️', right: '➡️' };
+  var OPPOSITE = { up: 'down', down: 'up', left: 'right', right: 'left' };
+  function renderCipher() {
+    var box = $('cipher'), c = game.level.cipher;
+    box.hidden = !c;
+    if (!c) return;
+    var html = '<div class="ci-head"><b>📜 Scrisoarea Bufniței</b>' +
+      '<button type="button" class="btn btn-soft ci-wheel">🎡 Roata</button></div>';
+    if (c.message) {
+      html += '<div class="ci-msg" aria-label="Drumul cifrat">' + c.message.map(function (t) {
+        return '<span class="ci-tok' + (t === '🌀' ? ' portal' : '') + '">' + esc(t) + '</span>';
+      }).join('') + '</div>';
+    }
+    if (c.key) {
+      html += '<div class="ci-key"><small>Cheia' + (c.mirror ? ' (după 🌀 fiecare simbol înseamnă direcția opusă)' : '') + ':</small>' +
+        Object.keys(c.key).map(function (sym) {
+          var hidden = (c.hide || []).indexOf(sym) >= 0;
+          return '<span class="ci-pair' + (hidden ? ' torn' : '') + '">' + sym + ' = ' + (hidden ? '❔' : ARROW_ICON[c.key[sym]]) + '</span>';
+        }).join('') + '</div>';
+    }
+    (c.words || []).forEach(function (w) {
+      html += '<div class="ci-word"><small>' + esc(w.label || 'Parola porții') + ':</small> <b>' + esc(w.text) + '</b> <small>' +
+        (w.shift === null ? 'Câți pași au fugit literele? Întreabă martorul.' : 'Fiecare literă a fugit ' + (w.shift === 1 ? 'un pas' : w.shift + ' pași') + '.') + '</small></div>';
+    });
+    box.innerHTML = html;
+    box.querySelector('.ci-wheel').addEventListener('click', openWheel);
+  }
+
+  // Roata: cercul mare (literele scrisorii) stă pe loc, cercul mic se rotește cu săgețile.
+  // Roata nu descifrează singură: copilul caută litera pe cercul mare și citește ce e dedesubt.
+  function openWheel() {
+    var A = Engine.ALPHABET, n = A.length, shift = 0;
+    function ring(radius, cls) {
+      var out = '';
+      for (var i = 0; i < n; i++) {
+        var ang = i * 360 / n;
+        out += '<text class="' + cls + '" transform="rotate(' + ang + ') translate(0,' + (-radius) + ')" text-anchor="middle" dominant-baseline="middle">' + A.charAt(i) + '</text>';
+      }
+      return out;
+    }
+    var svg = '<svg class="wheel" viewBox="-160 -160 320 320" aria-label="Roata criptografului">' +
+      '<circle r="155" class="w-outer"/><circle r="112" class="w-inner"/>' +
+      '<g>' + ring(134, 'w-big') + '</g><g class="w-turn">' + ring(92, 'w-small') + '</g>' +
+      '<circle r="62" class="w-hub"/><text class="w-steps" text-anchor="middle" dominant-baseline="middle">0</text></svg>';
+    showModal({ cls: 'modal-wheel', title: 'Roata criptografului 🎡',
+      body: '<p>Rotește cercul mic. Caută litera din scrisoare pe cercul mare și citește ce e sub ea.</p>' + svg +
+        '<div class="w-ctrl"><button type="button" class="btn btn-soft w-left">⟲</button><span class="w-label">Literele se întorc <b class="w-n">0</b> pași</span><button type="button" class="btn btn-soft w-right">⟳</button></div>',
+      actions: [{ label: 'Gata', cls: 'btn-primary' }] });
+    var body = $('modal-body'), turn = body.querySelector('.w-turn'), steps = body.querySelector('.w-steps');
+    function draw() {
+      turn.setAttribute('transform', 'rotate(' + (shift * 360 / n) + ')');
+      steps.textContent = shift;
+      body.querySelector('.w-n').textContent = shift;
+    }
+    // rotit spre dreapta cu k pași: sub fiecare literă a scrisorii stă litera cu k pași înaintea ei în alfabet
+    body.querySelector('.w-left').addEventListener('click', function () { shift = (shift + n - 1) % n; draw(); });
+    body.querySelector('.w-right').addEventListener('click', function () { shift = (shift + 1) % n; draw(); });
+    draw();
+  }
+
   function finishRun() {
     var run = game.run;
     if (!run) return;
@@ -1499,6 +1582,8 @@
       }
       if (game.level.bugPlant) { plantStart(); return; }
       if (game.level.fairBug) { bugFairWon(game.level); return; }
+      if (game.level.cipherPlant) { cipherPlantDone(); return; }
+      if (game.level.fairCipher) { cipherAskWord(game.level); return; }
       if (game.level.beetle && !game.bitten) { beetleBites(st); return; }
       if (game.level.invention) inventionWon(); else levelWon(st);
       return;
@@ -1526,6 +1611,10 @@
     } else if (st.failed === 'bump' && BAG_BUMP[st.bumped]) {
       why = heroName(profile) + ' nu a putut trece: ' + BAG_BUMP[st.bumped][0] + '.';
       setGuide('Stai! ' + BAG_BUMP[st.bumped][1] + ' Uită-te ce ai în rucsac și la blocurile tale.', 'bad');
+    } else if (st.failed === 'bump' && st.bumped === '=') {
+      var have = st.letters.length ? st.letters.join(' ') : 'nicio literă';
+      why = 'În rucsac ai: ' + have + '. Poarta nu se deschide.';
+      setGuide('În rucsac ai: ' + have + '. Poarta nu se deschide. 🚪 Folosește roata 🎡 și „Pas cu pas”.', 'bad');
     } else if (st.failed === 'bump' && st.bumped === 'G') {
       why = 'Paznicul nu l-a lăsat pe ' + heroName(profile) + ' să treacă.';
       setGuide('Stai! Paznicul nu te lasă să treci așa. Uită-te la blocurile pe care le ai.', 'bad');
@@ -2057,6 +2146,274 @@
       save();
       showModal({ art: '<div class="modal-chest modal-emoji" aria-hidden="true">🏅</div>', title: 'Insigna Vânător de bug-uri e a ta!',
         body: '<p>Ai ascuns un gândac, colegii l-au prins, iar tu l-ai prins pe al lor. Ești un adevărat vânător de bug-uri! 🐞</p>',
+        actions: [{ label: 'Super!' }] });
+    }
+  }
+
+  // ================= Misiunea 7 · Târgul cifrurilor (nivelul 70) =================
+  // Copilul alege o hartă cu drum cifrat (61–64), o vede fără ceață și scrie programul. Programul devine drumul
+  // cifrat, cu simbolurile alese de copil; apoi scrie o parolă și câți pași fug literele. Totul merge la profesor
+  // (Cloud.inventions, workshop 70); după aprobare, colegii descifrează drumul în ceață și, la comoară, parola.
+  // Numele și parola sunt scrise liber: se afișează doar prin textContent / esc.
+  var CIPHER_WORLD = 7, CIPHER_FAIR_ID = 70;
+  var CIPHER_SYMBOLS = ['⭐', '🍄', '🐟', '🌙', '🍎', '🐸', '🔥', '❄️', '🌈', '🎈', '🐝', '🍀', '⚡', '🦋', '🍩', '🚀'];
+  var DIR_NAMES = { up: '⬆️ Sus', down: '⬇️ Jos', left: '⬅️ Stânga', right: '➡️ Dreapta' };
+  var CIPHER_STATUS = {
+    pending: 'Cifrul tău așteaptă aprobarea profesorului ⏳',
+    approved: 'Aprobat! Cifrul tău e la târgul clasei 🎪',
+    rejected: 'Profesorul te roagă să mai faci un cifru. Intră din nou la Târgul cifrurilor.',
+    unsent: 'Cifrul n-a ajuns la profesor: e nevoie de internet. Fă-l din nou când ești conectat.'
+  };
+
+  function cipherBases() {
+    return LEVELS.filter(function (l) { return l.world === CIPHER_WORLD && l.id >= 61 && l.id <= 64; });
+  }
+
+  function cipherLevel(base, extra, fog) {
+    var lvl = { world: CIPHER_WORLD, name: base.name, icon: '🎪', blocks: base.blocks, optimal: null, maxBlocks: null,
+      maps: base.maps.map(function (m) { var c = clone(m); c.fog = fog; return c; }) };
+    Object.keys(extra).forEach(function (k) { lvl[k] = extra[k]; });
+    return lvl;
+  }
+
+  function openCipherFair() {
+    var done = cipherBases().filter(function (l) { return preview || profile.progress[l.id]; });
+    if (!done.length) {
+      showModal({ title: 'Târgul cifrurilor 🎪', body: '<p>Întâi termină măcar unul dintre primele patru nivele: harta cifrului tău o alegi dintre ele.</p>' });
+      return;
+    }
+    showModal({ title: 'Târgul cifrurilor 🎪', body: '<p>Alege harta pentru care scrii drumul secret.</p><div class="bugfair-pick"></div>',
+      actions: [{ label: 'Anulează', cls: 'btn-ghost' }] });
+    var box = $('modal-body').querySelector('.bugfair-pick');
+    done.forEach(function (l) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn btn-soft';
+      b.textContent = l.icon + ' ' + l.name;
+      b.addEventListener('click', function () {
+        $('modal').hidden = true;
+        openLevel(cipherLevel(l, { id: 'cfair-' + l.id, cipherPlant: l.id, titleText: 'Târgul cifrurilor · ' + l.name,
+          hint: 'Aici nu e ceață: tu ești Bufnița care știe drumul. Scrie un program care duce eroul la comoară. Programul tău devine scrisoarea cifrată!' }, false));
+      });
+      box.appendChild(b);
+    });
+  }
+
+  // programul → drumul cifrat: săgeată = simbol, „Repetă n” cu o singură săgeată = „n” + simbol
+  function cipherTokens(list, sym, out) {
+    out = out || [];
+    list.forEach(function (n) {
+      if (sym[n.type]) out.push(sym[n.type]);
+      else if (n.type === 'repeat' && n.body.length === 1 && sym[n.body[0].type]) out.push(n.n + sym[n.body[0].type]);
+      else if (n.type === 'repeat') for (var i = 0; i < n.n; i++) cipherTokens(n.body, sym, out);
+    });
+    return out;
+  }
+
+  function cleanWord(t) { return String(t || '').toUpperCase().replace(/\s+/g, ''); }
+
+  function cipherPlantDone() {
+    var lvl = game.level, prog = clone(game.editor.getProgram());
+    var pick = function (dir, i) {
+      return '<label class="field"><span>' + DIR_NAMES[dir] + '</span><select data-dir="' + dir + '">' + CIPHER_SYMBOLS.map(function (x, j) {
+        return '<option' + (j === i ? ' selected' : '') + '>' + x + '</option>';
+      }).join('') + '</select></label>';
+    };
+    formModal({
+      title: 'Programul merge! Acum cifrează-l 🔐',
+      body: '<p>Alege câte un simbol pentru fiecare săgeată, apoi o parolă pentru comoară.</p><div class="cf-syms">' +
+        ['up', 'down', 'left', 'right'].map(pick).join('') + '</div>' +
+        '<label class="field"><span>Parola secretă (doar litere, fără spații)</span><input id="cf-word" type="text" maxlength="12" autocomplete="off"></label>' +
+        '<label class="field"><span>Câți pași fug literele? (1–30)</span><input id="cf-shift" type="number" min="1" max="30" value="1"></label>' +
+        '<label class="field"><span>Numele cifrului</span><input id="cf-name" type="text" maxlength="40" autocomplete="off"></label>' +
+        '<p class="fair-note">Profesorul citește parola și numele înainte să ajungă la colegi.</p>',
+      submit: 'Trimite la târg 🎪',
+      onSubmit: function (body) {
+        var key = {}, sym = {}, dup = false;
+        Array.prototype.forEach.call(body.querySelectorAll('.cf-syms select'), function (s) {
+          if (key[s.value]) dup = true;
+          key[s.value] = s.dataset.dir;
+          sym[s.dataset.dir] = s.value;
+        });
+        if (dup) return 'Fiecare săgeată are nevoie de alt simbol.';
+        var word = cleanWord(body.querySelector('#cf-word').value);
+        if (!word || word.split('').some(function (ch) { return Engine.ALPHABET.indexOf(ch) < 0; })) return 'Parola are doar litere (poate avea și Ă, Â, Î, Ș, Ț).';
+        var shift = Number(body.querySelector('#cf-shift').value);
+        if (!(shift >= 1 && shift <= 30)) return 'Alege între 1 și 30 de pași.';
+        var name = body.querySelector('#cf-name').value.replace(/\s+/g, ' ').trim();
+        if (!name) return 'Scrie un nume pentru cifru.';
+        var data = { title: name, level: lvl.cipherPlant, key: key, message: cipherTokens(prog, sym).slice(0, 40),
+          word: Engine.caesar(word, shift), secret: word, shift: shift };
+        setTimeout(function () { sendCipher(data, prog); }, 0);
+      }
+    });
+  }
+
+  function sendCipher(data, prog) {
+    var title = document.createElement('b');
+    title.textContent = data.title;
+    var msg;
+    if (preview) {
+      msg = '<p>În previzualizare cifrul nu se trimite.</p>';
+    } else {
+      var p = profile;
+      Store.recordWin(p, CIPHER_FAIR_ID, 3, Engine.countBlocks(prog), clone(prog));
+      p.cipherFairStatus = Cloud.enabled ? 'pending' : 'unsent';
+      save();
+      syncProfile();
+      if (Cloud.enabled) {
+        Cloud.inventions.save(p.name, CIPHER_FAIR_ID, data).then(function (r) {
+          if (r && r.status) { p.cipherFairStatus = r.status; Store.saveProfile(p); }
+        }, function () { p.cipherFairStatus = 'unsent'; Store.saveProfile(p); });
+      }
+      msg = Cloud.enabled
+        ? '<p>Cifrul ' + title.outerHTML + ' a plecat la profesor. După ce îl aprobă, colegii tăi îl vor descifra! 🔐</p>'
+        : '<p>Cifrul ' + title.outerHTML + ' e gata, dar târgul are nevoie de internet ca să ajungă la profesor.</p>';
+    }
+    showModal({ art: '<div class="modal-chest modal-emoji" aria-hidden="true">🎪</div>', title: 'Cifrul tău merge la târg!',
+      body: msg, actions: [{ label: 'La misiune', cls: 'btn-primary', onClick: function () { mapWorld = CIPHER_WORLD; showMap(); } }] });
+  }
+
+  // cifrul unui coleg, venit de pe server: îl primim doar dacă e întreg
+  function sanitizeCipher(data) {
+    if (!data || typeof data !== 'object') return null;
+    var title = String(data.title || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+    var base = cipherBases().filter(function (l) { return l.id === data.level; })[0];
+    var A = Engine.ALPHABET;
+    var okWord = function (w) { return typeof w === 'string' && w.length >= 1 && w.length <= 12 && w.split('').every(function (ch) { return A.indexOf(ch) >= 0; }); };
+    if (!title || !base || !okWord(data.word) || !okWord(data.secret) || !(data.shift >= 1 && data.shift <= 30)) return null;
+    var key = {}, n = 0;
+    Object.keys(data.key || {}).forEach(function (sym) {
+      if (CIPHER_SYMBOLS.indexOf(sym) >= 0 && DIR_NAMES[data.key[sym]] && !key[sym]) { key[sym] = data.key[sym]; n++; }
+    });
+    if (n !== 4 || !Array.isArray(data.message) || !data.message.length) return null;
+    var message = data.message.slice(0, 40).map(String);
+    if (message.some(function (t) { var m = /^(\d{1,2})?(.+)$/.exec(t); return !m || !key[m[2]]; })) return null;
+    return { title: title, base: base, key: key, message: message, word: data.word, secret: data.secret, shift: data.shift };
+  }
+
+  function renderCipherFair(sec) {
+    var p = profile;
+    if (!p.cipherFairSolved) p.cipherFairSolved = [];
+    var badge = document.createElement('div');
+    badge.className = 'badge-box';
+    badge.innerHTML = '<h3>🏅 Insigna Criptograf</h3><ul class="badge-steps"></ul>';
+    sec.appendChild(badge);
+    var fair = document.createElement('div');
+    fair.className = 'fair';
+    fair.innerHTML = '<h3>🎪 Târgul cifrurilor</h3><p class="fair-status"></p><p class="fair-note"></p><div class="fair-list"></div>';
+    sec.appendChild(fair);
+    var status = fair.querySelector('.fair-status'), note = fair.querySelector('.fair-note'), list = fair.querySelector('.fair-list');
+    function draw() {
+      status.textContent = CIPHER_STATUS[p.cipherFairStatus] || '';
+      status.hidden = !status.textContent;
+      drawCipherBadge(badge.querySelector('ul'));
+    }
+    draw();
+    if (preview) { note.textContent = 'Aici copiii văd cifrurile aprobate ale colegilor de clasă. În previzualizare, târgul nu se încarcă.'; return; }
+    if (!Cloud.enabled) { note.textContent = 'Târgul are nevoie de internet. Când ești conectat, aici apar cifrurile colegilor.'; return; }
+    note.textContent = 'Se încarcă cifrurile colegilor…';
+    Cloud.inventions.mine(p.name).then(function (mine) {
+      if (p !== profile || !mine) return;
+      (mine.inventions || []).forEach(function (it) {
+        if (it.workshop !== CIPHER_FAIR_ID) return;
+        p.cipherFairStatus = it.status;
+        p.cipherFairSolvers = Number(it.solvers) || 0;
+      });
+      p.cipherFairSolvedOnline = Number(mine.solvedCiphers) || 0;
+      save();
+      if (sec.isConnected) draw();
+    }, function () { /* fără internet rămân datele din browser */ });
+    Cloud.inventions.fair(p.name).then(function (items) {
+      if (p !== profile || !sec.isConnected) return;
+      var shown = 0;
+      (Array.isArray(items) ? items : []).forEach(function (it) {
+        if (it.workshop !== CIPHER_FAIR_ID) return;
+        var c = sanitizeCipher(it.data);
+        if (!c) return;
+        list.appendChild(cipherCard(it, c));
+        shown++;
+      });
+      note.textContent = shown ? 'Cifrurile colegilor, aprobate de profesor. Alege unul și descifrează-l!'
+        : 'Încă nu e niciun cifru al colegilor la târg. Revino mai târziu!';
+    }, function () {
+      if (sec.isConnected) note.textContent = 'Târgul are nevoie de internet. Când ești conectat, aici apar cifrurile colegilor.';
+    });
+  }
+
+  function cipherCard(it, c) {
+    var solved = !!it.solved || profile.cipherFairSolved.indexOf(it.id) >= 0;
+    var author = Workshop.clean(it.author, 40);
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'fair-card' + (solved ? ' solved' : '');
+    var t = document.createElement('b');
+    t.textContent = '🔐 ' + c.title;
+    var who = document.createElement('small');
+    who.textContent = 'de ' + author + ' · ' + c.base.name + (solved ? ' · descifrat ✓' : '');
+    b.appendChild(t);
+    b.appendChild(who);
+    b.addEventListener('click', function () {
+      openLevel(cipherLevel(c.base, { id: 'cfair-play-' + it.id, titleText: 'Târgul cifrurilor · ' + c.title,
+        cipher: { key: c.key, message: c.message, words: [{ label: 'Parola comorii', text: c.word, shift: c.shift }] },
+        fairCipher: { id: it.id, author: author, title: c.title, secret: c.secret },
+        hint: 'Cifrul lui ' + author + '. Descifrează drumul cu cheia lui, apoi parola comorii cu roata 🎡.' }, true));
+    });
+    return b;
+  }
+
+  // la comoară: parola descifrată
+  function cipherAskWord(level) {
+    formModal({
+      title: 'Comoara cere parola 🔐',
+      body: '<p>Ai ajuns la comoară! Scrie parola descifrată.</p><label class="field"><span>Parola</span><input id="cf-guess" type="text" maxlength="12" autocomplete="off"></label>',
+      submit: 'Deschide comoara',
+      onSubmit: function (body) {
+        if (cleanWord(body.querySelector('#cf-guess').value) !== level.fairCipher.secret) return 'Nu e parola. Folosește roata 🎡 și încearcă din nou.';
+        setTimeout(function () { cipherFairWon(level); }, 0);
+      }
+    });
+  }
+
+  function cipherFairWon(level) {
+    var t = document.createElement('b');
+    t.textContent = level.fairCipher.title;
+    var a = document.createElement('b');
+    a.textContent = level.fairCipher.author;
+    var body = '<p>Ai descifrat cifrul ' + t.outerHTML + ' al lui ' + a.outerHTML + '! 🔐</p>';
+    if (preview) {
+      body += '<p>În previzualizare nu se salvează nimic.</p>';
+    } else {
+      if (!profile.cipherFairSolved) profile.cipherFairSolved = [];
+      if (profile.cipherFairSolved.indexOf(level.fairCipher.id) < 0) { profile.cipherFairSolved.push(level.fairCipher.id); save(); }
+      if (Cloud.enabled) Cloud.inventions.solve(profile.name, level.fairCipher.id).catch(function () { /* rămâne în browser */ });
+    }
+    showModal({ art: '<img src="assets/comoara.svg" alt="" class="modal-chest">', title: 'Comoara e a ta!', body: body,
+      actions: [{ label: 'Înapoi la târg', cls: 'btn-primary', onClick: function () { mapWorld = CIPHER_WORLD; showMap(); } }] });
+  }
+
+  // Insigna Criptograf: cifrul tău la târg, descifrat de un coleg; tu descifrezi cifrul unui coleg.
+  function drawCipherBadge(ul) {
+    var steps = [
+      { ok: !!profile.progress[CIPHER_FAIR_ID], text: 'Trimiți un cifru la Târgul cifrurilor.' },
+      { ok: (profile.cipherFairSolvers || 0) > 0, text: 'Un coleg îți descifrează cifrul.' },
+      { ok: (profile.cipherFairSolved || []).length > 0 || (profile.cipherFairSolvedOnline || 0) > 0, text: 'Descifrezi cifrul unui coleg.' }
+    ];
+    ul.innerHTML = '';
+    steps.forEach(function (s) {
+      var li = document.createElement('li');
+      li.className = s.ok ? 'ok' : '';
+      var mark = document.createElement('i');
+      mark.textContent = s.ok ? '✅' : '⬜';
+      li.appendChild(mark);
+      li.appendChild(document.createTextNode(s.text));
+      ul.appendChild(li);
+    });
+    if (steps.every(function (s) { return s.ok; }) && !profile.cipherBadge && !preview) {
+      profile.cipherBadge = new Date().toISOString();
+      save();
+      showModal({ art: '<div class="modal-chest modal-emoji" aria-hidden="true">🏅</div>', title: 'Insigna Criptograf e a ta!',
+        body: '<p>Ți-ai inventat cifrul, colegii l-au descifrat, iar tu l-ai descifrat pe al lor. Ești un adevărat criptograf! 🔐</p>',
         actions: [{ label: 'Super!' }] });
     }
   }
@@ -3546,6 +3903,16 @@
         (Array.isArray(d.bugs) && d.bugs.length > 1 ? '2 gândăcei' : '1 gândăcel');
       card.appendChild(bq);
     }
+    var isCipher = it.workshop === 70 || typeof d.secret === 'string'; // Misiunea 7: Târgul cifrurilor
+    if (isCipher) {
+      var cl = LEVELS.filter(function (l) { return l.id === d.level; })[0];
+      var cq = document.createElement('p');
+      cq.className = 'inv-q';
+      cq.textContent = '🔐 Cifru pe harta „' + (cl ? cl.name : '?') + '” (Misiunea 7) · parola: ' + String(d.secret || '?') +
+        ' · cifrată: ' + String(d.word || '?') + ' (' + (Number(d.shift) || '?') + ' pași) · drum: ' +
+        (Array.isArray(d.message) ? d.message.slice(0, 40).join(' ') : '');
+      card.appendChild(cq);
+    }
     var npc = d.npc && typeof d.npc === 'object' ? d.npc : null;
     if (npc) {
       var who = Workshop.NPC_WHO.some(function (x) { return x.who === npc.who; }) ? npc.who : '🧑';
@@ -3572,7 +3939,7 @@
           'Invenția „' + title + '” a fost respinsă. Copilul o poate schimba și trimite din nou.');
       }));
     }
-    if (!isBug) actions.appendChild(teacherButton('✎ Editează texte', 'btn-ghost', function () { editInventionTexts(it, npc); }));
+    if (!isBug && !isCipher) actions.appendChild(teacherButton('✎ Editează texte', 'btn-ghost', function () { editInventionTexts(it, npc); }));
     card.appendChild(actions);
     return card;
   }

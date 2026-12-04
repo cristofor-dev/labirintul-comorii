@@ -38,7 +38,7 @@ Levels.LEVELS.forEach(function (level) {
     (m.variants || [undefined]).forEach(function (v) {
       var grid = v ? Engine.fillGrid(m.grid, v) : m.grid;
       if (/[IOU<>^v]/.test(grid.join(''))) return;
-      var ctx = { map: Engine.parseGrid(grid), grid: grid, dir: m.dir };
+      var ctx = { map: Engine.parseGrid(grid, undefined, m), grid: grid, dir: m.dir };
       var code = Python.toText(Engine.fromCompact(level.solution), ctx);
       var out;
       try {
