@@ -122,7 +122,7 @@
     // round1 = runda 1, cu o singură instrucțiune vagă; abia apoi se dictează pas cu pas.
     { id: 32, world: 4, name: 'Desenul secret', icon: '✉️', dictation: true, round1: 'vHouse',
       hint2: 'Runda 2: robotul nu vede plicul. Dictează-i desenul pas cu pas, cu săgețile, pornind de la punctul din plic.',
-      hint: 'Bufnița ne-a trimis un desen secret, în plic. ✉️ Runda 1: dă-i robotului o singură instrucțiune și vezi ce desenează.',
+      hint: 'Bufnița ne-a trimis un desen secret, în plic. ✉️ Runda 1 din 2: dă-i robotului o singură instrucțiune și vezi ce desenează.',
       blocks: MOVE_ABS, optimal: 8, maxBlocks: null,
       maps: [{ dir: 2, grid: [
         '#########',
@@ -162,7 +162,7 @@
       solution: [['right'], ['down'], ['up'], ['right'], ['down'], ['right'], ['right'], ['right'], ['up'], ['right'], ['left'], ['left'], ['left'], ['up'], ['up'], ['up'], ['down'], ['right']] },
     { id: 35, world: 4, name: 'Bufnița secretă', icon: '🦉', dictation: true, round1: 'vOwl', colors: ['#92400e', '#f97316'],
       hint2: 'Runda 2: dictează-i bufnița pas cu pas. Atenție la culori: după găleata de vopsea, creionul desenează portocaliu.',
-      hint: 'Ultimul desen secret: chiar Bufnița! 🦉 Runda 1: dă-i robotului o singură instrucțiune și vezi ce desenează.',
+      hint: 'Ultimul desen secret: chiar Bufnița! 🦉 Runda 1 din 2: dă-i robotului o singură instrucțiune și vezi ce desenează.',
       blocks: MOVE_ABS, optimal: 24, maxBlocks: null,
       maps: [{ dir: 2, grid: [
         '#########',
@@ -411,7 +411,7 @@
     // călcând (dacă ai ce le trebuie). Dosarele nu stau niciodată pe un '?'.
     // finale = ce află eroul la comoară, la sfârșitul misiunii (aici, după indiciul din rucsac).
     { id: 21, world: 3, name: 'Biroul detectivului', icon: '🔑',
-      hint: 'Bloc nou: „Dacă ai”. Calcă pe un obiect și intră singur în rucsac. Cheia nu stă niciodată în același loc 🔑, iar ușa se deschide doar cu ea.',
+      hint: 'Bloc nou: „Dacă ai”. Calcă pe un obiect și intră singur în rucsac. Ușa se deschide doar cu cheia 🔑. Atenție: la fiecare pornire, cheia se ascunde ori în „?” de pe drum, ori în „?” de dedesubt. Programul tău trebuie să meargă în ambele cazuri!',
       blocks: BAG, conds: ['has:key', 'not:key', 'has:lamp'], optimal: 7, maxBlocks: 9,
       maps: [{ dir: 1, variants: ['k#', '.k'], grid: [
         '#########',

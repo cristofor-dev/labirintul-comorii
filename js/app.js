@@ -633,7 +633,7 @@
     // Misiunea 5: programul cu gândaci îl primește copilul de fiecare dată de la capăt
     if (level.buggy) saved = Engine.fromCompact(level.buggy);
     // desenul dictat cu runda 1: întâi o singură instrucțiune vagă (până când nivelul e terminat o dată)
-    var round = level.round1 && !profile.progress[level.id] && !preview ? 1 : 2;
+    var round = level.round1 && !profile.progress[level.id] && !(profile.round1Done || {})[level.id] && !preview ? 1 : 2;
     game = { level: level, mapIndex: 0, map: null, editor: null, run: null, round: round, solved: {}, lastVariant: null, forceVariant: null };
     mapWorld = level.world; // „← Hartă” din joc te duce înapoi la misiunea nivelului
     var world = worldById(level.world);
@@ -870,6 +870,15 @@
     game.lastVariant = v;
     useVariant(v);
     game.tilesDirty = true; // tabla se redesenează cu noua variantă
+  }
+
+  // o variantă pe care programul ar ajunge la comoară (deci a picat doar din cauza a ce era sub „?”)
+  function luckyVariant(prog) {
+    var m = game.level.maps[game.mapIndex];
+    if (!m.variants || game.map.dictation || game.map.drawing) return null;
+    return m.variants.filter(function (v) {
+      return Engine.runToEnd(prog, Engine.parseGrid(m.grid, v, m), m.dir).won;
+    })[0] || null;
   }
 
   // prima variantă pe care programul n-ar ajunge la comoară; așa nu se câștigă din noroc
@@ -1433,6 +1442,10 @@
   function startRound2() {
     if (!game) return;
     game.round = 2;
+    // Runda 1 (instrucțiunea vagă) se joacă o singură dată: la revenire copilul primește direct săgețile
+    if (!profile.round1Done) profile.round1Done = {};
+    profile.round1Done[game.level.id] = true;
+    save();
     var saved = profile.drafts[game.level.id] || [];
     makeEditor(game.level.blocks, game.level.maxBlocks, saved);
     resetHero();
@@ -1582,7 +1595,7 @@
         game.forceVariant = unlucky;
         setTimeout(function () {
           if (!game || game.run) return;
-          if (startRun()) { setGuide(luck, 'warn'); game.run.auto = true; stepOnce(); }
+          if (startRun()) { setGuide(luck, 'warn'); game.run.auto = true; game.run.luck = true; stepOnce(); }
         }, 1800);
         return;
       }
@@ -1675,9 +1688,12 @@
     }
     // lăsăm întâi copilul să vadă unde s-a oprit personajul, apoi pornește girofarul
     var level = game.level;
+    // programul merge doar pentru unele variante ale „?”: îi spunem asta, nu „BUG DETECTAT”
+    if (!run.luck && luckyVariant(game.editor.getProgram())) run.luck = true;
+    if (run.luck) setGuide('Sub căsuțele „?” a fost altceva de data asta, iar programul nu a mers. ' + why, 'bad');
     setTimeout(function () {
       if (!game || game.run || game.level !== level) return;
-      showBug(why, bugId);
+      if (run.luck) showLuck(why, bugId); else showBug(why, bugId);
     }, st.failed === 'hazard' ? 1100 : 500);
   }
 
@@ -1696,6 +1712,24 @@
     '6': ['Veverița nu l-a lăsat', 'Suspectul nu te lasă să treci fără o dovadă.'],
     Y: ['paznicul nu l-a lăsat', 'Paznicul nu te lasă să treci așa, pe lângă el.']
   };
+
+  // programul a mers prima dată doar din noroc: la reluare, „?” a ascuns altceva
+  function showLuck(why, bugId) {
+    var p = document.createElement('p');
+    p.textContent = why;
+    showModal({
+      art: '<div class="modal-chest modal-emoji" aria-hidden="true">❓</div>',
+      title: 'Căsuța „?” a ascuns altceva!',
+      body: '<p>Programul tău merge doar uneori: depinde ce e sub căsuțele „?”. De data asta sub „?” era altceva:</p>' + p.outerHTML +
+        '<p class="bug-hint">Un program bun merge orice ar fi sub „?”. Uită-te pe hartă ce s-a schimbat și folosește blocurile „Dacă”.</p>',
+      actions: [{ label: 'Mă uit pe hartă 🔍', cls: 'btn-primary', onClick: function () {
+        if (!bugId || !game) return;
+        game.bugId = bugId;
+        game.editor.markError(bugId);
+        markPythonError(bugId);
+      } }]
+    });
+  }
 
   function showBug(why, bugId) {
     playSiren();
