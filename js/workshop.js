@@ -29,8 +29,8 @@
     { ch: 'L', n: 3, icon: '🌋', name: 'Lavă' },
     { ch: 'A', n: 3, icon: '💧', name: 'Apă' },
     { ch: 'B', n: 3, icon: '🌉', name: 'Pod' },
-    { ch: 'K', n: 4, icon: '🔑', name: 'Cheia porții' },
-    { ch: 'U', n: 4, icon: '🚪', name: 'Poartă încuiată' },
+    { ch: 'K', n: 4, icon: '🔑', name: 'Cheia porții (deschide poarta)' },
+    { ch: 'U', n: 4, icon: '🚪', name: 'Poartă (cere cheia porții)' },
     { ch: 'O', n: 5, icon: '🌀', name: 'Portal' },
     { ch: 'I', n: 6, icon: '🧊', name: 'Gheață' },
     { ch: '>', n: 6, icon: '➡️', name: 'Săgeată spre dreapta' },
@@ -40,8 +40,8 @@
     { ch: 'C', n: 6, icon: '🪵', name: 'Pod șubred' },
     { ch: 'N', n: 7, icon: '🧑', name: 'Personaj' },
     { ch: '?', n: 8, icon: '❓', name: 'Căsuță ascunsă' },
-    { ch: 'k', n: 8, icon: '🔑', name: 'Cheie pentru rucsac' },
-    { ch: 'X', n: 8, icon: '🚪', name: 'Ușă (cere cheia)' },
+    { ch: 'k', n: 8, icon: '🔑', name: 'Cheia ușii (merge în rucsac)' },
+    { ch: 'X', n: 8, icon: '🚪', name: 'Ușă (cere cheia ușii din rucsac)' },
     { ch: 'l', n: 8, icon: '🔦', name: 'Lanternă' },
     { ch: 'd', n: 8, icon: '🌑', name: 'Pivniță întunecată (cere lanterna)' }
   ];
@@ -57,8 +57,8 @@
     { name: 'Capcanele', icon: '🧊', need: 'Eroul să treacă peste cel puțin o capcană: gheață, săgeată sau pod șubred.' },
     { name: 'Personajul', icon: '🧑', need: 'Un personaj cu o întrebare, iar eroul să treacă pe la el.' },
     { name: 'Căsuțele ascunse', icon: '❓', need: 'Una sau două căsuțe „?”, iar programul să meargă orice ar fi sub ele.' },
-    { name: 'Limita de blocuri', icon: '🧰', need: 'Alegi tu câte blocuri are voie programul (între 3 și 30) și rezolvi în limita aleasă.' },
-    { name: 'Târgul invențiilor', icon: '🎪', need: 'Folosește ce vrei din toată trusa. Invenția merge la profesor, apoi la târgul clasei.' }
+    { name: 'Limita de blocuri', icon: '🧰', need: 'Alegi tu câte blocuri are voie programul (între 3 și 30) și rezolvi în limita aleasă. Drumul nu are voie să meargă drept la comoară.' },
+    { name: 'Târgul invențiilor', icon: '🎪', need: 'Folosește ce vrei din toată trusa, dar drumul să fie o provocare, nu drept la comoară. Invenția merge la profesor, apoi la târgul clasei.' }
   ];
 
   // Personajele pe care le poate alege copilul (aceleași ca în joc).
@@ -70,7 +70,7 @@
   ];
 
   // ce poate fi sub o căsuță „?” și ușa care are nevoie de el
-  var HIDE_ITEMS = { k: { door: 'X', icon: '🔑', name: 'cheia', doorName: 'o ușă 🚪' },
+  var HIDE_ITEMS = { k: { door: 'X', icon: '🔑', name: 'cheia ușii', doorName: 'o ușă 🚪' },
     l: { door: 'd', icon: '🔦', name: 'lanterna', doorName: 'o pivniță întunecată 🌑' } };
   var CONDS = ['has:key', 'not:key', 'has:lamp', 'not:lamp'];
   var MOVES = ['up', 'down', 'left', 'right'];
@@ -213,7 +213,7 @@
 
     var starts = count(grid, 'S'), treasures = count(grid, 'T');
     if (starts !== 1) errs.push(starts ? 'Pune un singur start 🏁.' : 'Pune startul 🏁 pe hartă.');
-    if (treasures !== 1) errs.push(treasures ? 'Pune o singură comoară 💰.' : 'Pune comoara 💰 pe hartă.');
+    if (treasures !== 1) errs.push(treasures ? 'Pune o singură comoară.' : 'Pune comoara pe hartă.');
 
     var portals = count(grid, 'O');
     if (portals && portals !== 2) errs.push('Portalurile 🌀 merg doar în pereche: pune exact 2.');
@@ -323,6 +323,15 @@
     if (n === 7 && !every(function (run) {
       return run.events.some(function (e) { return e.meet && run.map.cells[e.r][e.c] === 'N'; });
     })) return 'Eroul a ajuns, dar n-a trecut pe la personaj. Pune personajul pe drumul lui.';
+    // atelierele 9–10: un drum drept, fără nicio piesă, nu e o invenție
+    if (n >= 9) {
+      var usedN = Engine.usedTypes(program);
+      var dirs = MOVES.filter(function (m) { return usedN[m]; }).length;
+      if (dirs < 2 && every(function (run) {
+        return !run.events.some(function (e) { return e.kind === 'teleport' || e.kind === 'slide'; }) &&
+          run.path.every(function (p) { return '.ST'.indexOf(run.map.cells[p.r][p.c]) >= 0; });
+      })) return 'Drumul e prea simplu: eroul merge drept la comoară. Pune ziduri sau piese din trusă pe drum, ca invenția să fie o provocare.';
+    }
     if (usesLimit(n) && inv.limit != null && Engine.countBlocks(program) > inv.limit) {
       return 'Programul are mai multe blocuri decât limita aleasă (' + inv.limit + ').';
     }

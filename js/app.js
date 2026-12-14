@@ -671,7 +671,9 @@
     // elemente noi la fiecare nivel, ca să nu se adune ascultătorii editorului anterior
     ['workspace', 'palette'].forEach(function (id) {
       var old = $(id);
-      old.parentNode.replaceChild(old.cloneNode(false), old);
+      var fresh = old.cloneNode(false);
+      fresh.classList.remove('locked'); // editorul nou pornește deblocat, chiar dacă cel vechi era blocat (vânătoare, rulare)
+      old.parentNode.replaceChild(fresh, old);
     });
     game.editor = Editor.create({
       workspace: $('workspace'),
@@ -1485,8 +1487,9 @@
     var box = $('cipher'), c = game.level.cipher;
     box.hidden = !c;
     if (!c) return;
+    var hasWords = !!(c.words && c.words.length); // roata ajută doar la parolele cu Cifrul lui Cezar
     var html = '<div class="ci-head"><b>📜 Scrisoarea Bufniței</b>' +
-      '<button type="button" class="btn btn-soft ci-wheel">🎡 Roata</button></div>';
+      (hasWords ? '<button type="button" class="btn btn-soft ci-wheel">🎡 Roata</button>' : '') + '</div>';
     if (c.message) {
       html += '<div class="ci-msg" aria-label="Drumul cifrat">' + c.message.map(function (t) {
         return '<span class="ci-tok' + (t === '🌀' ? ' portal' : '') + '">' + esc(t) + '</span>';
@@ -1497,14 +1500,15 @@
         Object.keys(c.key).map(function (sym) {
           var hidden = (c.hide || []).indexOf(sym) >= 0;
           return '<span class="ci-pair' + (hidden ? ' torn' : '') + '">' + sym + ' = ' + (hidden ? '❔' : ARROW_ICON[c.key[sym]]) + '</span>';
-        }).join('') + '</div>';
+        }).join('') +
+        (c.message && c.message.indexOf('🌀') >= 0 ? '<span class="ci-pair">🌀 = aici treci prin portal (nu e o comandă)</span>' : '') + '</div>';
     }
     (c.words || []).forEach(function (w) {
       html += '<div class="ci-word"><small>' + esc(w.label || 'Parola porții') + ':</small> <b>' + esc(w.text) + '</b> <small>' +
         (w.shift === null ? 'Câți pași au fugit literele? Întreabă martorul.' : 'Fiecare literă a fugit ' + (w.shift === 1 ? 'un pas' : w.shift + ' pași') + '.') + '</small></div>';
     });
     box.innerHTML = html;
-    box.querySelector('.ci-wheel').addEventListener('click', openWheel);
+    if (hasWords) box.querySelector('.ci-wheel').addEventListener('click', openWheel);
   }
 
   // Roata: cercul mare (literele scrisorii) stă pe loc, cercul mic se rotește cu săgețile.
@@ -1524,8 +1528,11 @@
       '<g>' + ring(134, 'w-big') + '</g><g class="w-turn">' + ring(92, 'w-small') + '</g>' +
       '<circle r="62" class="w-hub"/><text class="w-steps" text-anchor="middle" dominant-baseline="middle">0</text></svg>';
     showModal({ cls: 'modal-wheel', title: 'Roata criptografului 🎡',
-      body: '<p>Rotește cercul mic. Caută litera din scrisoare pe cercul mare și citește ce e sub ea.</p>' + svg +
-        '<div class="w-ctrl"><button type="button" class="btn btn-soft w-left">⟲</button><span class="w-label">Literele se întorc <b class="w-n">0</b> pași</span><button type="button" class="btn btn-soft w-right">⟳</button></div>',
+      body: '<p>Rotește cercul mic. Caută litera din scrisoare pe cercul mare și citește ce e sub ea.</p>' +
+        ((game.level.cipher || {}).words || []).map(function (w) {
+          return '<p class="w-word"><small>' + esc(w.label || 'Parola porții') + ':</small> <b>' + esc(w.text) + '</b></p>';
+        }).join('') + svg +
+        '<div class="w-ctrl"><button type="button" class="btn btn-soft w-left" aria-label="Un pas mai puțin">⟲ −1</button><span class="w-label">Literele se întorc <b class="w-n">0</b> pași</span><button type="button" class="btn btn-soft w-right" aria-label="Un pas mai mult">+1 ⟳</button></div>',
       actions: [{ label: 'Gata', cls: 'btn-primary' }] });
     var body = $('modal-body'), turn = body.querySelector('.w-turn'), steps = body.querySelector('.w-steps');
     function draw() {
@@ -1537,6 +1544,14 @@
     body.querySelector('.w-left').addEventListener('click', function () { shift = (shift + n - 1) % n; draw(); });
     body.querySelector('.w-right').addEventListener('click', function () { shift = (shift + 1) % n; draw(); });
     draw();
+  }
+
+  // cum îi spune Bufnița eroului, după misiunea nivelului (detectiv, vânător, criptograf)
+  function heroTitle() {
+    var w = game && game.level ? game.level.world : null;
+    if (w === 5) return { call: 'vânătorule', noun: 'Un vânător de bug-uri', icon: '🐞', like: 'un adevărat vânător de bug-uri' };
+    if (w === 7) return { call: 'criptografule', noun: 'Un criptograf', icon: '🔐', like: 'un adevărat criptograf' };
+    return { call: 'detective', noun: 'Un detectiv', icon: '🔍', like: 'un adevărat detectiv' };
   }
 
   function finishRun() {
@@ -1562,7 +1577,7 @@
       if (unlucky) {
         var luck = game.level.invention
           ? 'Un inventator nu se bazează pe noroc! 💡 Căsuțele „?” pot ascunde și altceva, iar programul trebuie să meargă oricum.'
-          : 'Un detectiv nu se bazează pe noroc! 🔍 Căsuțele „?” pot ascunde și altceva.';
+          : heroTitle().noun + ' nu se bazează pe noroc! ' + heroTitle().icon + ' Căsuțele „?” pot ascunde și altceva.';
         setGuide(luck, 'warn');
         game.forceVariant = unlucky;
         setTimeout(function () {
@@ -1770,8 +1785,10 @@
     game.hunt = { bugs: bugs, found: bugs.map(function () { return false; }) };
     game.editor.setEnabled(false);
     document.querySelector('.game').classList.add('hunting');
-    setGuide(text || ('🐞 ' + (bugs.length > 1 ? 'Sunt ' + bugs.length + ' gândăcei' : 'E un gândăcel') +
-      ' în program. Urmărește programul cu degetul și atinge cartonașul unde robotul o ia razna. ' +
+    // indiciul nivelului (ce fel de gândac e) rămâne în față, apoi regula vânătorii
+    var hint = !text && game.level.buggy && game.level.hint ? game.level.hint + ' ' : '';
+    setGuide(text || ('🐞 ' + hint + (bugs.length > 1 ? 'Sunt ' + bugs.length + ' gândăcei' : 'E un gândăcel') +
+      ' în program: atinge cartonașul unde robotul o ia razna. ' +
       '„Pornește” merge abia după ce ' + (bugs.length > 1 ? 'îi prinzi' : 'îl prinzi') + '!'), 'warn');
   }
 
@@ -2583,6 +2600,13 @@
   function atelierDraft(n) {
     var d = profile.atelierDrafts[n] || profile.inventions[n];
     var inv = d && Array.isArray(d.grid) ? clone(d) : null;
+    for (var k = n - 1; !inv && k >= 1; k--) {
+      var prev = profile.inventions[k] || profile.atelierDrafts[k];
+      if (prev && Array.isArray(prev.grid)) {
+        inv = { title: '', grid: prev.grid.slice(), npc: prev.npc ? clone(prev.npc) : null,
+          hide: Array.isArray(prev.hide) ? prev.hide.slice() : [], limit: null };
+      }
+    }
     if (!inv) {
       var g = Workshop.emptyGrid(7, 5);
       g = Workshop.setCell(g, 2, 1, 'S');
@@ -2604,12 +2628,19 @@
     mapWorld = INVENTOR_WORLD;
     document.documentElement.style.setProperty('--world', worldById(INVENTOR_WORLD).color);
     $('at-title').textContent = 'Atelierul ' + n + ' · ' + w.name;
-    setNeed((n === 1 && !profile.progress[Workshop.idOf(1)] ? worldById(INVENTOR_WORLD).intro + ' ' : '') + w.need);
+    setNeed(atelierIntro(n));
     $('at-errors').innerHTML = '';
     fillAtelierForm();
     renderKit();
     show('screen-atelier'); // întâi afișăm ecranul, ca harta să-și poată măsura lățimea
     renderAtelier();
+  }
+
+  // ce spune Bufnița în atelier: piesele noi (indiciul nivelului), apoi cerința atelierului
+  function atelierIntro(n) {
+    var lvl = LEVELS.filter(function (l) { return l.world === INVENTOR_WORLD && l.workshop === n; })[0];
+    var first = n === 1 && !profile.progress[Workshop.idOf(1)] ? worldById(INVENTOR_WORLD).intro + ' ' : '';
+    return first + (lvl && lvl.hint ? lvl.hint + ' ' : '') + 'Cerința: ' + Workshop.info(n).need;
   }
 
   function setNeed(text, mood) {
@@ -2634,12 +2665,17 @@
       var ico = document.createElement('span');
       ico.className = 'at-ico';
       ico.setAttribute('aria-hidden', 'true');
-      ico.textContent = p.icon;
+      setPieceIcon(ico, p.ch, p.icon);
       b.appendChild(ico);
       b.appendChild(document.createTextNode(p.name));
       b.addEventListener('click', function () { atelier.piece = p.ch; renderKit(); });
       box.appendChild(b);
     });
+  }
+
+  function setPieceIcon(el, ch, icon) {
+    if (ch === 'T') el.innerHTML = '<img src="assets/comoara.svg" alt="" class="at-chest">';
+    else el.textContent = icon;
   }
 
   function renderAtelier() {
@@ -2665,7 +2701,7 @@
         b.type = 'button';
         b.className = 'at-cell' + (ch === '#' ? ' wall' : '') + (edge ? ' edge' : '');
         b.disabled = edge;
-        b.textContent = ch === '#' || ch === '.' || !p ? '' : p.icon;
+        setPieceIcon(b, ch, ch === '#' || ch === '.' || !p ? '' : p.icon);
         b.setAttribute('aria-label', (p ? p.name : 'Gol') + ', rândul ' + (r + 1) + ', coloana ' + (c + 1));
         if (!edge) b.addEventListener('click', paintCell.bind(null, r, c));
         board.appendChild(b);
@@ -2829,7 +2865,8 @@
       ul.appendChild(li);
     });
     if (errs.length) {
-      setNeed('Aproape gata! Mai sunt câteva lucruri de pus la punct înainte de test.', 'warn');
+      setNeed('Aproape gata! Mai sunt câteva lucruri de pus la punct înainte de test (le vezi în dreapta). Cerința: ' +
+        Workshop.info(atelier.n).need, 'warn');
       return;
     }
     var test = clone(inv);
@@ -3032,6 +3069,7 @@
     fixCond: 'Încă nu. Gândește-te ce are eroul în rucsac când ajunge acolo și ce poate face fără el.',
     order: 'Ordinea contează! Urmărește drumul cu degetul, de la START până la comoară.',
     where: 'Nu chiar. Urmărește programul cu degetul, pas cu pas. Ai grijă de câte ori se repetă fiecare buclă!',
+    whereFlat: 'Nu chiar. Urmărește programul cu degetul, pas cu pas, și uită-te bine pe ce pătrățele calcă eroul.',
     build: 'Programul nu a mers încă. Uită-te unde s-a oprit eroul și repară.',
     draw: 'Desenul nu seamănă încă cu cel din plic. Uită-te ce lipsește și ce e în plus.'
   };
@@ -3043,11 +3081,12 @@
     $('ch-title').textContent = c.name + ' · ' + c.topic;
     show('screen-challenge');
     renderChSteps();
-    setChText(npc.who + ' ' + npc.say + ' ' + c.intro + ' Rezolvă cele ' + c.tasks.length + ' sarcini ca să mergi mai departe.');
+    setChSpeaker(npc.who);
+    setChText(npc.say + ' ' + c.intro + ' Rezolvă cele ' + c.tasks.length + ' sarcini ca să mergi mai departe.');
     var body = $('ch-body');
     body.className = 'ch-body ch-intro';
     body.innerHTML = '<div class="ch-folder" aria-hidden="true">🗂️</div>' +
-      '<p class="ch-lead">Bufnița ți-a lăsat un dosar secret. Fiecare sarcină verifică ce ai învățat până acum.</p>';
+      '<p class="ch-lead">' + esc(npc.name) + ' ți-a dat un dosar secret de la Bufniță. Fiecare sarcină verifică ce ai învățat până acum.</p>';
     var go = document.createElement('button');
     go.type = 'button';
     go.className = 'btn btn-primary btn-big';
@@ -3069,6 +3108,20 @@
     if (chal) clearTimeout(chal.timer);
   }
 
+  function setChSpeaker(who) {
+    var owl = document.querySelector('#screen-challenge .guide-owl');
+    var npc = document.querySelector('#screen-challenge .guide-npc');
+    if (!npc) {
+      npc = document.createElement('span');
+      npc.className = 'guide-npc';
+      npc.setAttribute('aria-hidden', 'true');
+      owl.parentNode.insertBefore(npc, owl);
+    }
+    npc.textContent = who || '';
+    npc.hidden = !who;
+    owl.hidden = !!who;
+  }
+
   function setChText(text, mood) {
     var g = $('ch-text');
     g.textContent = text;
@@ -3087,7 +3140,8 @@
   function chMistake(text) {
     chal.mistakes++;
     playBump();
-    setChText(text, 'bad');
+    var t = chal.c.tasks[chal.step];
+    setChText((t && t.q ? t.q + '\n' : '') + '💡 ' + text, 'bad');
   }
 
   // blocurile unui program, doar de citit (fiecare bloc știe drumul până la el, pentru sarcinile cu bug)
@@ -3239,6 +3293,7 @@
     chal.busy = false;
     renderChSteps();
     var t = chal.c.tasks[i];
+    setChSpeaker(chal.c.small ? chal.npc.who : null);
     setChText(chal.c.small ? chal.npc.say + ' ' + t.q : t.q);
     var body = $('ch-body');
     body.className = 'ch-body ch-' + t.type;
@@ -3254,7 +3309,7 @@
 
   function taskSolved(text) {
     playDing(1320);
-    setChText(text || 'Bravo, detective! 🔍', 'good');
+    setChText(text || 'Bravo, ' + heroTitle().call + '! ' + heroTitle().icon, 'good');
     var body = $('ch-body');
     var last = chal.step === chal.c.tasks.length - 1;
     var next = document.createElement('div');
@@ -3468,7 +3523,7 @@
           if (i === t.answer) {
             b.parentNode.classList.add('picked');
             b.classList.add('right');
-            taskSolved(game && game.level.invention ? 'Corect! 🎉' : 'Corect, detective! 🔍');
+            taskSolved(game && game.level.invention ? 'Corect! 🎉' : 'Corect, ' + heroTitle().call + '! ' + heroTitle().icon);
           } else {
             b.classList.remove('miss'); void b.offsetWidth; b.classList.add('miss');
             chMistake(t.hint);
@@ -3495,11 +3550,11 @@
           cell.classList.add('picked');
           chRun(mb, program, function () {
             mb.cell(end.r, end.c).classList.add('picked');
-            taskSolved('Exact acolo! Ai urmărit programul ca un adevărat detectiv. 🔍');
+            taskSolved('Exact acolo! Ai urmărit programul ca ' + heroTitle().like + '. ' + heroTitle().icon);
           }, right);
         } else {
           cell.classList.remove('miss'); void cell.offsetWidth; cell.classList.add('miss');
-          chMistake(CH_HINTS.where);
+          chMistake(Engine.usedTypes(program).repeat ? CH_HINTS.where : CH_HINTS.whereFlat);
         }
       });
     },
@@ -3517,10 +3572,14 @@
         left.appendChild(env);
       }
       if (t.show) {
-        right.appendChild(heading('Programul lung al lui Bip (' + t.show.length + ' blocuri)'));
+        // programul lung e doar de citit: stă sub hartă, ca „Pornește” să rămână lângă programul copilului
+        var longBox = document.createElement('div');
+        longBox.className = 'ch-long';
+        longBox.appendChild(heading('Programul lung (' + Engine.countBlocks(Engine.fromCompact(t.show)) + ' blocuri)'));
         var long = staticProgram(Engine.fromCompact(t.show));
         long.classList.add('compact');
-        right.appendChild(long);
+        longBox.appendChild(long);
+        left.appendChild(longBox);
       }
       right.appendChild(heading('Comenzi'));
       var pal = document.createElement('div');

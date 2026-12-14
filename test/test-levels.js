@@ -335,7 +335,7 @@ var WS_CASES = {
   8: { good: { grid: ['########', '#S?.X.T#', '##k#####', '########'], hide: ['k'] },
        prog: [['right'], ['if', 'not:key', [['down'], ['up']]], ['repeat', 4, [['right']]]],
        bad: { grid: ['########', '#S?.X.T#', '##k#####', '########'], hide: ['k'] }, badProg: [['repeat', 5, [['right']]]] },
-  9: { good: { grid: [W7, '#S...T#', W7, W7], limit: 3 }, prog: [['repeat', 4, [['right']]]],
+  9: { good: { grid: [W7, '#S..###', '###..T#', W7], limit: 5 }, prog: [['repeat', 2, [['right']]], ['down'], ['repeat', 2, [['right']]]],
        bad: { grid: [W7, '#S...T#', W7, W7], limit: 31 } },
   10: { good: { grid: ['########', '#S.M.O.#', '#...O.T#', '########'] }, prog: [['repeatUntil', [['right']]]],
         bad: { grid: ['########', '#S.M.O.#', '#..OO.T#', '########'] } }

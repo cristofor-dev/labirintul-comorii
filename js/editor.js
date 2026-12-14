@@ -121,6 +121,19 @@
       changed();
     }
 
+    // o comandă atinsă în paletă, când e selectat un cartonaș simplu, îl înlocuiește pe loc
+    function replaceSelected(type) {
+      var old = selectedId && findNode(selectedId, program);
+      if (!old || old.body) return false;
+      var fresh = Engine.makeNode(type);
+      if (fresh.body) return false; // buclele și „Dacă” se adaugă, nu înlocuiesc
+      var p = findParent(selectedId, program);
+      p.arr.splice(p.index, 1, fresh);
+      selectedId = null;
+      changed();
+      return true;
+    }
+
     function removeNode(id) {
       var p = findParent(id, program);
       if (!p) return;
@@ -306,7 +319,7 @@
       drag = null;
       if (!d) return;
       if (!d.started) {
-        if (d.fromPalette) addNode(d.type, activeSlot);
+        if (d.fromPalette) { if (!replaceSelected(d.type)) addNode(d.type, activeSlot); }
         else tapWorkspace(d.target);
         return;
       }
