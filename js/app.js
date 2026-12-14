@@ -961,6 +961,7 @@
         for (var c = 0; c < game.map.cols; c++) {
           var ch = game.map.cells[r][c], k = r + ',' + c;
           if (ch === 'T' || ch === '*' || ch === '=' || (r === game.map.start.r && c === game.map.start.c)) continue;
+          if (game.map.clear.indexOf(k) >= 0) continue; // căsuțe pe care nivelul le lasă la vedere prin ceață
           var mist = document.createElement('span');
           mist.className = 'fog mist';
           mist.setAttribute('aria-hidden', 'true');
@@ -1514,7 +1515,8 @@
           var hidden = (c.hide || []).indexOf(sym) >= 0;
           return '<span class="ci-pair' + (hidden ? ' torn' : '') + '">' + sym + ' = ' + (hidden ? '❔' : ARROW_ICON[c.key[sym]]) + '</span>';
         }).join('') +
-        (c.message && c.message.indexOf('🌀') >= 0 ? '<span class="ci-pair">🌀 = aici treci prin portal (nu e o comandă)</span>' : '') + '</div>';
+        (c.message && c.message.indexOf('🌀') >= 0 ? '<span class="ci-pair">🌀 = aici treci prin portal (nu e o comandă)</span>' : '') +
+        (c.message && c.message.indexOf('❓') >= 0 ? '<span class="ci-pair">❓ = aici calci pe o literă ascunsă (A sau E). De aici, drumul trece prin una dintre porți, până la comoară.</span>' : '') + '</div>';
     }
     (c.words || []).forEach(function (w) {
       html += '<div class="ci-word"><small>' + esc(w.label || 'Parola porții') + ':</small> <b>' + esc(w.text) + '</b> <small>' +

@@ -835,11 +835,11 @@
         '#########'] }],
       solution: [['repeat', 2, [['right']]], ['repeat', 2, [['down']]], ['repeat', 2, [['right']]], ['repeat', 2, [['up']]], ['repeat', 2, [['right']]], ['repeat', 4, [['down']]]] },
     { id: 69, world: 7, name: 'Seiful Bufniței', icon: '👑',
-      hint: 'Totul la un loc: ceață, două parole și o căsuță „?” care ascunde altă literă la fiecare pornire. Ai la dispoziție „Dacă ai … altfel” cu litere.',
+      hint: 'Totul la un loc: ceață, trei porți cu parolă și o căsuță „?” care ascunde altă literă la fiecare pornire. Litera din rucsac hotărăște prin ce poartă poți trece. Ai la dispoziție „Dacă ai … altfel” cu litere.',
       blocks: MOVE_ABS.concat(['repeat', 'ifElse']), conds: ['ltr:A', 'ltr:E', 'ltr:O'], optimal: 11, maxBlocks: 13,
       cipher: { key: CIPHER_KEY, message: ['5🌙', '❓'],
-        words: [{ label: 'Poarta din mijloc', text: 'QW', shift: 2 }, { label: 'Poarta de sus', text: 'C', shift: 4 }, { label: 'Poarta de jos', text: 'I', shift: 4 }] },
-      maps: [{ dir: 1, fog: true, variantLetters: true, letters: 'OU', words: ['A', 'OU', 'E'], variants: ['a', 'e'], grid: [
+        words: [{ label: 'Prima poartă (pe drum)', text: 'QW', shift: 2 }, { label: 'Poarta de sus', text: 'C', shift: 4 }, { label: 'Poarta de jos', text: 'I', shift: 4 }] },
+      maps: [{ dir: 1, fog: true, clear: ['1,7', '1,8', '2,7', '3,7', '3,8'], variantLetters: true, letters: 'OU', words: ['A', 'OU', 'E'], variants: ['a', 'e'], grid: [
         '##########',
         '######=..#',
         '#S**=.?#T#',

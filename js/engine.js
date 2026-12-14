@@ -97,7 +97,7 @@
     if (ink && start) { cells[start.r][start.c] = 'D'; ink++; }
     return { cells: cells, rows: cells.length, cols: cells[0].length, start: start, treasure: treasure,
       drawing: ink, coins: coins, portals: portals, hidden: hidden,
-      letterAt: letterAt, wordAt: wordAt, fog: !!(def && def.fog) };
+      letterAt: letterAt, wordAt: wordAt, fog: !!(def && def.fog), clear: (def && def.clear) || [] };
   }
 
   function inside(map, r, c) {
