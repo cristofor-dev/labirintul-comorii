@@ -6,9 +6,10 @@ var Levels = require('../js/levels.js');
 var Workshop = require('../js/workshop.js');
 var Solver = require('./solve-energy.js');
 
-// Misiunea 8: soluția se verifică împreună cu rucsacul ei
+// Misiunile 8 și 9: soluția se verifică împreună cu rucsacul și cu pietrele ei
 Levels.LEVELS.forEach(function (level) {
   if (level.pack) level.maps = level.maps.map(function (m) { return Object.assign({}, m, { pack: level.pack.best }); });
+  if (level.stones) level.maps = level.maps.map(function (m) { return Object.assign({}, m, { grid: Engine.putStones(m.grid, level.stones.best) }); }); // Misiunea 9
 });
 
 var failures = 0;
@@ -39,7 +40,7 @@ Levels.LEVELS.forEach(function (level) {
 
 // Misiunea 8: best e chiar cel mai bun rezultat posibil, soluția îl atinge, iar planurile grăbite nu.
 var fs = require('fs'), path = require('path');
-Levels.LEVELS.filter(function (l) { return l.maps[0] && l.maps[0].energy; }).forEach(function (level) {
+Levels.LEVELS.filter(function (l) { return l.maps[0] && l.maps[0].energy && l.best; }).forEach(function (level) {
   var m = level.maps[0], vs = m.variants || [undefined], program = Engine.fromCompact(level.solution);
   function worst(f) { return Math.min.apply(null, vs.map(f)); }
   var got = worst(function (v) { return Engine.runToEnd(program, Engine.parseGrid(m.grid, v, m), m.dir).energy; });

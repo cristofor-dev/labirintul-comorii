@@ -577,10 +577,11 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; }
 .kids-table th.sorted .th-sort { color: var(--primary); }
 .kids-table th.sorted .th-sort::after { content: attr(data-arrow); font-size: .7rem; }
 .kids-table.single-world .col-worlds { display: none; }
+.kids-table td.col-worlds { white-space: normal; min-width: 260px; } /* cu 9 misiuni, butoanele trec pe două rânduri */
 [data-role="teacher"] .admin-only, [data-role="local"] .admin-only, [data-role="local"] .cloud-only { display: none !important; }
 .kid-cell { display: flex; align-items: center; gap: 10px; font-weight: 800; }
 .kid-cell img { width: 36px; height: 36px; object-fit: contain; border-radius: 50%; background: var(--surface-2); }
-.world-toggles { display: flex; gap: 6px; }
+.world-toggles { display: flex; flex-wrap: wrap; gap: 6px; }
 .wt { border: 1px solid var(--border); background: var(--surface); border-radius: 999px; padding: 2px 10px; cursor: pointer; font-weight: 800; font-size: .85rem; color: var(--muted); }
 .wt.on { background: var(--world); border-color: var(--world); color: #fff; }
 .wt:disabled { cursor: default; opacity: .7; }
@@ -616,7 +617,7 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; }
 .modal-form .error { margin: 0; }
 
 /* ---------- Misiuni (panoul profesorului) și previzualizare ---------- */
-#teacher-content { display: grid; gap: 20px; }
+#teacher-content { grid-template-columns: minmax(0, 1fr); display: grid; gap: 20px; }
 .missions-panel h3 { font-size: 1.15rem; font-weight: 900; margin-bottom: 14px; }
 .missions { display: grid; gap: 12px; }
 .mission-card {
@@ -1055,3 +1056,49 @@ body.is-dragging, body.is-dragging * { cursor: grabbing !important; }
 .tourney-row { padding: 4px 12px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); font-weight: 700; }
 .tourney-row.top { background: #dcfce7; border-color: #86efac; }
 @media (prefers-reduced-motion: reduce) { .packer.shake, .bt-top.empty, .bt-top.up > b { animation: none; } }
+
+/* Misiunea 9: duelul cu Vulpea */
+.game.duel-prep .stage, .game.duel-prep .code { display: none; }
+.duel { grid-column: 1 / -1; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); box-shadow: var(--sh); padding: 20px; display: grid; gap: 18px; justify-items: center; }
+.duel-head { width: 100%; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.duel-head > div { flex: 1; min-width: 220px; }
+.duel-head h3 { font-size: 1.4rem; font-weight: 900; }
+.duel-fox { font-size: 2.6rem; line-height: 1; }
+.duel-steps { list-style: none; counter-reset: st; display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 6px 0 0; padding: 0; color: var(--muted); font-weight: 700; }
+.duel-steps li::before { counter-increment: st; content: counter(st) '. '; color: var(--world); font-weight: 900; }
+.duel-parts { width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 16px; align-items: start; }
+.duel-part { min-width: 0; padding: 16px; border-radius: var(--r); background: var(--surface-2); border: 1px solid var(--border); display: grid; gap: 10px; justify-items: center; align-content: start; }
+.duel-part.wide { grid-column: 1 / -1; }
+.duel-part h4 { margin: 0; justify-self: start; font-size: 1.1rem; font-weight: 900; }
+.duel-part p { margin: 0; justify-self: start; }
+.duel-part ul { margin: 0; padding-left: 20px; justify-self: start; display: grid; gap: 6px; }
+.duel-part .workspace.static { width: 100%; }
+.duel-part .bt-costs { justify-self: start; font-size: 1rem; }
+.duel-cmds { font-weight: 800; }
+.duel-say { font-weight: 800; min-height: 1.5em; }
+.duel-roles { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+.duel-cards { width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 12px; }
+.duel-card { display: grid; gap: 8px; align-content: start; justify-items: center; text-align: center; padding: 14px; border-radius: var(--r); border: 2px solid var(--border); background: var(--surface); font: inherit; font-weight: 700; color: inherit; cursor: pointer; }
+.duel-card > span { font-size: 2rem; line-height: 1; }
+.duel-card:hover { border-color: var(--world); }
+.duel-card.on { border-color: var(--world); background: color-mix(in srgb, var(--world) 12%, #fff); box-shadow: 0 0 0 3px color-mix(in srgb, var(--world) 20%, transparent); }
+.duel-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 12px; border-radius: var(--r); background: color-mix(in srgb, var(--world) 9%, #fff); border: 1px solid color-mix(in srgb, var(--world) 30%, #fff); font-size: .95rem; }
+.duel-strip p { flex: 1; min-width: 180px; margin: 0; }
+.ds-stones { font-weight: 900; white-space: nowrap; }
+.duel-rule { display: grid; gap: 4px; padding: 10px 12px; border-radius: var(--r); background: var(--surface-2); border: 1px solid var(--border); }
+.fox { position: absolute; left: var(--pad); top: var(--pad); width: var(--cell); height: var(--cell); z-index: 3; pointer-events: none; transition: transform var(--fox-speed, 300ms) var(--ease); display: grid; place-items: center; }
+.fox-face { font-size: calc(var(--cell) * .66); line-height: 1; filter: drop-shadow(0 3px 3px rgba(0, 0, 0, .3)); }
+.fox-bag { position: absolute; right: 0; bottom: 0; font-size: calc(var(--cell) * .34); line-height: 1; }
+.fox.stay .fox-face { animation: foxstay .45s ease-in-out; }
+.fox.won .fox-face { animation: hop .5s ease-in-out 3; }
+@keyframes foxstay { 50% { transform: rotate(-14deg) scale(.86); } }
+.paw { position: absolute; left: 2px; top: 2px; z-index: 2; padding: 0 4px; border-radius: 6px; background: #ffedd5; color: #9a3412; font-size: max(10px, calc(var(--cell) * .24)); font-weight: 900; line-height: 1.35; pointer-events: none; }
+.cell.grape { background: #f5f3ff; }
+.cell.spot { outline: 3px dashed var(--world); outline-offset: -5px; cursor: pointer; }
+.sign { position: absolute; right: 2px; bottom: 2px; z-index: 4; width: calc(var(--cell) * .52); height: calc(var(--cell) * .52); display: grid; place-items: center; border-radius: 6px; background: #fde047; border: 1.5px solid #a16207; color: #713f12; font-weight: 900; font-size: calc(var(--cell) * .34); line-height: 1; }
+.sign i { font-style: normal; transform: rotate(var(--rot)); }
+.sign.hidden-sign { background: #e5e7eb; border-color: #9ca3af; color: #4b5563; }
+.duel-board.tappable .cell.path { cursor: pointer; }
+.cell.guess { box-shadow: inset 0 0 0 4px var(--world); }
+@media (prefers-reduced-motion: reduce) { .fox { transition: none; } .fox.stay .fox-face, .fox.won .fox-face { animation: none; } }
+@media (max-width: 720px) { .duel { padding: 12px; } }

@@ -20,5 +20,5 @@ Intri în panou cu utilizatorul `admin` și parola de mai sus. Administratorul c
 Cheia publică nu are acces direct la tabele; site-ul folosește doar funcțiile din `schema.sql`. Pozele încărcate de copii rămân doar pe calculatorul lor. Fără configurare, jocul merge ca înainte, doar local.
 
 - Rulare locală: `python3 -m http.server` în acest folder, apoi http://localhost:8000
-- Verificare nivele: `node test/test-levels.js`; cod Python generat: `node test/test-python.js`
+- Verificare nivele: `node test/test-levels.js`; duelul cu Vulpea (Misiunea 9): `node test/test-duel.js`; cod Python generat: `node test/test-python.js`
 - La fiecare publicare, crește numărul `?v=` din `index.html`, ca browserele să ia fișierele noi.

@@ -20,7 +20,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=49">
+  <link rel="stylesheet" href="style.css?v=50">
 </head>
 <body>
 
@@ -89,12 +89,14 @@
       </div>
     </header>
     <main class="game">
+      <section id="duel" class="duel" hidden></section>
       <div class="stage">
         <div class="guide">
           <img src="assets/personaje/bufnita.png" alt="" class="guide-owl">
           <p id="guide-text" class="bubble" aria-live="polite"></p>
         </div>
         <div id="map-tabs" class="map-tabs" hidden></div>
+        <div id="duel-strip" class="duel-strip" hidden></div>
         <div id="board-wrap" class="board-wrap">
           <div id="board" class="board"></div>
         </div>
@@ -293,6 +295,11 @@
           <div id="t-tourney" class="tourney"></div>
         </div>
         <div class="panel inventions-panel">
+          <h3>🦊 Duelul cu Vulpea (Misiunea 9)</h3>
+          <p class="fair-note">Câte curse a câștigat fiecare copil. 🏅 = are insigna Erou al minții (ultima cursă câștigată și 3 stele la cel puțin 5 nivele).</p>
+          <div id="t-duel" class="tourney"></div>
+        </div>
+        <div class="panel inventions-panel">
           <h3>Târgul invențiilor</h3>
           <p class="local-only-note">Târgul invențiilor are nevoie de baza de date online: invențiile copiilor se strâng doar acolo.</p>
           <div id="t-inventions" class="inventions cloud-only"></div>
@@ -347,15 +354,15 @@
     </div>
   </div>
 
-  <script src="js/levels.js?v=49"></script>
-  <script src="js/engine.js?v=49"></script>
-  <script src="js/workshop.js?v=49"></script>
-  <script src="js/bugs.js?v=49"></script>
-  <script src="js/storage.js?v=49"></script>
-  <script src="js/config.js?v=49"></script>
-  <script src="js/cloud.js?v=49"></script>
-  <script src="js/editor.js?v=49"></script>
-  <script src="js/python.js?v=49"></script>
-  <script src="js/app.js?v=49"></script>
+  <script src="js/levels.js?v=50"></script>
+  <script src="js/engine.js?v=50"></script>
+  <script src="js/workshop.js?v=50"></script>
+  <script src="js/bugs.js?v=50"></script>
+  <script src="js/storage.js?v=50"></script>
+  <script src="js/config.js?v=50"></script>
+  <script src="js/cloud.js?v=50"></script>
+  <script src="js/editor.js?v=50"></script>
+  <script src="js/python.js?v=50"></script>
+  <script src="js/app.js?v=50"></script>
 </body>
 </html>

@@ -43,6 +43,10 @@
   //   's' nisip 2, 'm' mlaștină 3, portalul 3; pe gheață și pe săgețile magice aluneci gratis.
   //   '+' stație de încărcare (map.charge, o singură dată). Fără destulă energie, eroul se oprește.
   //   map.pack = uneltele alese de copil înainte de start; cu barca 🛶 apa 'A' se trece ca iarba.
+  // Duelul cu Vulpea (Misiunea 9): 'V' = de unde pornește Vulpea, 'e' = strugurii ei (🍇, eroul trece peste ei).
+  //   După fiecare comandă a eroului (săgeată, „Repară”, „Vorbește”), Vulpea mută și ea, după regula din
+  //   map.fox.rule (vezi FOX_RULES). Dacă ajunge prima la comoară, cursa e pierdută (failed = 'fox').
+  //   map.fox.signs = semnele pe care le citește ea: { 'r,c': 'up' | 'right' | 'down' | 'left' }.
   var ALPHABET = 'AĂÂBCDEFGHIÎJKLMNOPQRSȘTȚUVWXYZ';
   var BLOCKED = { '#': 1, P: 1, G: 1, Y: 1 };
   var HAZARDS = { L: 'lava', A: 'water', F: 'mimic', R: 'broken' };
@@ -63,7 +67,7 @@
     '%': 'has:map', Z: 'has:lens', '4': 'has:feather', '5': 'has:yarn', '6': 'has:acorn' };
   var OPENS = { X: 1, H: 1, '1': 1, '2': 1, '3': 1, '%': 1 }; // uși care rămân deschise după ce treci
   var MEETS = { Z: 1, J: 1, '4': 1, '5': 1, '6': 1 }; // personaje la care calci (ca martorii 'N')
-  var KEEP = { Y: 1, X: 1, H: 1, '1': 1, '2': 1, '3': 1, d: 1, '%': 1, Z: 1, J: 1, '4': 1, '5': 1, '6': 1, '#': 1, T: 1, P: 1, L: 1, A: 1, B: 1, D: 1, E: 1, Q: 1, K: 1, U: 1, M: 1, O: 1, I: 1, C: 1, F: 1, N: 1, W: 1, G: 1, R: 1, '>': 1, '<': 1, '^': 1, v: 1, '*': 1, '=': 1, s: 1, m: 1, '+': 1 };
+  var KEEP = { Y: 1, X: 1, H: 1, '1': 1, '2': 1, '3': 1, d: 1, '%': 1, Z: 1, J: 1, '4': 1, '5': 1, '6': 1, '#': 1, T: 1, P: 1, L: 1, A: 1, B: 1, D: 1, E: 1, Q: 1, K: 1, U: 1, M: 1, O: 1, I: 1, C: 1, F: 1, N: 1, W: 1, G: 1, R: 1, '>': 1, '<': 1, '^': 1, v: 1, '*': 1, '=': 1, s: 1, m: 1, '+': 1, e: 1 };
   var COSTS = { s: 2, m: 3, O: 3 }; // restul pătrățelelor costă 1
   var CHARGE = 5; // cât încarcă o stație, dacă harta nu spune altceva
   var INK = { D: 1, E: 2 }; // culoarea cerută de fiecare linie a modelului
@@ -105,7 +109,195 @@
     return { cells: cells, rows: cells.length, cols: cells[0].length, start: start, treasure: treasure,
       drawing: ink, coins: coins, portals: portals, hidden: hidden,
       energy: (def && def.energy) || 0, charge: (def && def.charge) || CHARGE, pack: (def && def.pack) || [],
-      letterAt: letterAt, wordAt: wordAt, fog: !!(def && def.fog), clear: (def && def.clear) || [] };
+      letterAt: letterAt, wordAt: wordAt, fog: !!(def && def.fog), clear: (def && def.clear) || [],
+      fox: def && def.fox ? { rule: def.fox.rule, signs: def.fox.signs || {}, start: findFox(rows) } : null };
+  }
+
+  // ---------- Vulpea (Misiunea 9) ----------
+  function findFox(rows) {
+    for (var r = 0; r < rows.length; r++) if (rows[r].indexOf('V') >= 0) return { r: r, c: rows[r].indexOf('V') };
+    return null;
+  }
+
+  function newFox(map) {
+    var f = { r: map.fox.start.r, c: map.fox.start.c, dir: 1, n: 0, bag: [], eaten: {}, seen: {}, nap: 0 };
+    f.row = f.r;
+    f.seen[f.r + ',' + f.c] = 1;
+    return f;
+  }
+
+  // Vulpea nu deschide porți și nu intră în lavă sau apă; uși trece doar dacă regula ei îi dă voie (doors)
+  function foxOpen(map, r, c, doors) {
+    if (!inside(map, r, c)) return false;
+    var ch = map.cells[r][c];
+    if (ch === 'X') return !!doors;
+    return !(BLOCKED[ch] || HAZARDS[ch] || REQ[ch] || ch === 'U' || ch === '=');
+  }
+
+  // primul pas și lungimea celui mai scurt drum al Vulpii (la egalitate: dreapta, jos, stânga, sus)
+  function foxWay(map, f, goal, doors) {
+    var order = [1, 2, 3, 0], queue = [[f.r, f.c, null, 0]], seen = {};
+    seen[f.r + ',' + f.c] = 1;
+    while (queue.length) {
+      var q = queue.shift();
+      if (q[0] === goal.r && q[1] === goal.c) return { dir: q[2], len: q[3] };
+      order.forEach(function (d) {
+        var r = q[0] + DR[d], c = q[1] + DC[d], k = r + ',' + c;
+        if (seen[k] || !foxOpen(map, r, c, doors)) return;
+        seen[k] = 1;
+        queue.push([r, c, q[2] === null ? d : q[2], q[3] + 1]);
+      });
+    }
+    return null;
+  }
+
+  function foxTo(map, f, goal, doors) { var w = foxWay(map, f, goal, doors); return w ? w.dir : null; }
+  function foxCan(map, f, d) { return foxOpen(map, f.r + DR[d], f.c + DC[d]); }
+
+  function foxGrapes(map, f) {
+    var list = [];
+    map.cells.forEach(function (row, r) {
+      row.forEach(function (ch, c) {
+        if (ch !== 'e' || f.eaten[r + ',' + c]) return;
+        var w = foxWay(map, f, { r: r, c: c });
+        if (w) list.push({ dir: w.dir, len: w.len, at: { r: r, c: c } });
+      });
+    });
+    return list.sort(function (a, b) { return a.len - b.len; });
+  }
+
+  function foxLoop(pattern) { // repetă aceiași pași; unde nu poate trece, stă și merge mai departe cu tiparul
+    return function (map, f) { return pattern[f.n % pattern.length]; };
+  }
+  function foxRest(k) { // la fiecare al k-lea pas stă pe loc
+    return function (map, f) { return f.n % k === k - 1 ? null : foxTo(map, f, map.treasure); };
+  }
+  // Pe rândul ei merge la dreapta. La un obstacol coboară (2) sau urcă (0), trece pe lângă el, apoi revine pe rând.
+  function foxSide(pick) {
+    return function (map, f) {
+      if (f.r === f.row) {
+        if (foxCan(map, f, 1)) return 1;
+        return (f.side = pick(f));
+      }
+      if (f.dir === 1 && foxCan(map, f, (f.side + 2) % 4)) return (f.side + 2) % 4;
+      return foxCan(map, f, 1) ? 1 : f.side;
+    };
+  }
+  function foxSigns(shift) { // citește semnele, mutate cu „shift” săgeți în sensul acelor de ceas
+    return function (map, f) {
+      var s = map.fox.signs[f.r + ',' + f.c];
+      return s === undefined ? f.dir : (ABS_DIR[s] + shift) % 4;
+    };
+  }
+  function foxTerrain(sign) { // terenul vecin cel mai ieftin (1) sau cel mai scump (-1), fără să se întoarcă
+    return function (map, f) {
+      var best = null, cost = Infinity;
+      [1, 2, 3, 0].forEach(function (d) {
+        var r = f.r + DR[d], c = f.c + DC[d];
+        if (!foxCan(map, f, d) || f.seen[r + ',' + c]) return;
+        var x = map.cells[r][c] === 'T' ? -Infinity : stepCost(map.cells[r][c]) * sign; // comoara de lângă ea o ia mereu
+        if (x < cost) { cost = x; best = d; }
+      });
+      return best;
+    };
+  }
+  function foxCopy(table) { return function (map, f, hero) { return hero === null ? null : table[hero]; }; }
+  function foxGrape(pick) { // își alege strugurele și nu se răzgândește până nu ajunge la el
+    return function (map, f) {
+      var g = foxGrapes(map, f);
+      if (!g.length) return foxTo(map, f, map.treasure);
+      if (!f.goal || f.eaten[f.goal.r + ',' + f.goal.c]) f.goal = g[pick < 0 ? g.length - 1 : 0].at;
+      return foxTo(map, f, f.goal);
+    };
+  }
+  function foxDoor(item) {
+    return function (map, f) { return foxTo(map, f, map.treasure, item === 'always' || f.bag.indexOf(item) >= 0); };
+  }
+  function foxNap(k) { // după ce mănâncă, face un pas din k
+    return function (map, f) {
+      var g = foxGrapes(map, f);
+      if (g.length) return g[0].dir;
+      return f.nap++ % k === 0 ? null : foxTo(map, f, map.treasure);
+    };
+  }
+
+  // Fiecare regulă: (map, vulpea, direcția comenzii eroului) → 0–3 sau null (stă pe loc).
+  var FOX_RULES = {
+    bounce: { icon: '🧱', txt: 'Merge drept până la un zid. Acolo schimbă direcția: ba la dreapta, ba în jos.',
+      go: function (map, f) { var o = f.dir === 1 ? 2 : 1; return foxCan(map, f, f.dir) ? f.dir : o; } },
+    right: { icon: '➡️', txt: 'La fiecare pas: dacă poate, merge la dreapta. Altfel, coboară.',
+      go: function (map, f) { return foxCan(map, f, 1) ? 1 : 2; } },
+    down: { icon: '⬇️', txt: 'La fiecare pas: dacă poate, coboară. Altfel, merge la dreapta.',
+      go: function (map, f) { return foxCan(map, f, 2) ? 2 : 1; } },
+    direct: { icon: '🎯', txt: 'Merge pe cel mai scurt drum spre comoară.', go: function (map, f) { return foxTo(map, f, map.treasure); } },
+    near: { icon: '🍇', txt: 'Merge la cel mai apropiat strugure 🍇. Când îi termină, merge la comoară.', go: foxGrape(1) },
+    far: { icon: '🔭', txt: 'Merge la cel mai îndepărtat strugure 🍇. Când îi termină, merge la comoară.', go: foxGrape(-1) },
+    rdr: { icon: '💃', txt: 'Repetă mereu: ➡️ ⬇️ ➡️.', go: foxLoop([1, 2, 1]) },
+    rrd: { icon: '🕺', txt: 'Repetă mereu: ➡️ ➡️ ⬇️.', go: foxLoop([1, 1, 2]) },
+    rd: { icon: '🪜', txt: 'Repetă mereu: ➡️ ⬇️.', go: foxLoop([1, 2]) },
+    doorKey: { icon: '🔑', txt: 'Dacă are cheia 🔑, trece prin ușă. Altfel, ocolește.', go: foxDoor('key') },
+    doorLamp: { icon: '🔦', txt: 'Dacă are lanterna 🔦, trece prin ușă. Altfel, ocolește.', go: foxDoor('lamp') },
+    doorNever: { icon: '🚫', txt: 'Ocolește mereu ușa, orice ar avea în rucsac.', go: foxDoor('never') },
+    rest2: { icon: '😴', txt: 'Merge spre comoară, dar la fiecare al doilea pas stă pe loc.', go: foxRest(2) },
+    rest3: { icon: '🥱', txt: 'Merge spre comoară, dar la fiecare al treilea pas stă pe loc.', go: foxRest(3) },
+    rest4: { icon: '🛋️', txt: 'Merge spre comoară, dar la fiecare al patrulea pas stă pe loc.', go: foxRest(4) },
+    under: { icon: '⤵️', txt: 'Merge pe rândul ei. Ocolește bolovanii pe dedesubt, apoi revine pe rând.', go: foxSide(function () { return 2; }) },
+    over: { icon: '⤴️', txt: 'Merge pe rândul ei. Ocolește bolovanii pe deasupra, apoi revine pe rând.', go: foxSide(function () { return 0; }) },
+    zigzag: { icon: '〰️', txt: 'Merge pe rândul ei. Ocolește un bolovan pe dedesubt, pe următorul pe deasupra, apoi revine pe rând.',
+      go: foxSide(function (f) { return f.side === 2 ? 0 : 2; }) },
+    sign0: { icon: '🪧', txt: 'Merge exact încotro arată semnele.', go: foxSigns(0) },
+    sign1: { icon: '🔁', txt: 'Citește fiecare semn cu o săgeată mai departe: ⬆️ înseamnă ➡️, ➡️ înseamnă ⬇️…', go: foxSigns(1) },
+    sign2: { icon: '🙃', txt: 'Citește fiecare semn pe dos: ⬆️ înseamnă ⬇️, ➡️ înseamnă ⬅️…', go: foxSigns(2) },
+    sign3: { icon: '🔄', txt: 'Citește fiecare semn cu o săgeată înapoi: ⬆️ înseamnă ⬅️, ➡️ înseamnă ⬆️…', go: foxSigns(3) },
+    cheap: { icon: '🪙', txt: 'Alege mereu pătrățelul vecin cel mai ieftin și nu se întoarce.', go: foxTerrain(1) },
+    dear: { icon: '👑', txt: 'Alege mereu pătrățelul vecin cel mai scump și nu se întoarce.', go: foxTerrain(-1) },
+    nap2: { icon: '💤', txt: 'Merge la strugure 🍇. După ce mănâncă, obosește: o dată stă, o dată merge spre comoară.', go: foxNap(2) },
+    mirror: { icon: '🪞', txt: 'Copiază eroul în oglindă: când el merge la dreapta, ea merge la stânga. Sus și jos sunt la fel.', go: foxCopy([0, 3, 2, 1]) },
+    copy: { icon: '👯', txt: 'Face exact aceiași pași ca eroul.', go: foxCopy([0, 1, 2, 3]) },
+    contra: { icon: '↩️', txt: 'Face mereu pe dos: dreapta devine stânga, iar sus devine jos.', go: foxCopy([2, 3, 0, 1]) },
+    flip: { icon: '🌊', txt: 'Face pe dos doar sus și jos. Stânga și dreapta sunt la fel ca la erou.', go: foxCopy([2, 1, 0, 3]) }
+  };
+
+  // harta cu pietrele puse de copil (Misiunea 9, nivelul „Pietrele din drum”)
+  function putStones(grid, list) {
+    return grid.map(function (row, r) {
+      return row.split('').map(function (ch, c) {
+        return ch === '.' && (list || []).some(function (a) { return a[0] === r && a[1] === c; }) ? 'P' : ch;
+      }).join('');
+    });
+  }
+
+  // Mută Vulpea o dată; întoarce { r, c, stay, eat, item } sau null dacă a ajuns deja la comoară.
+  function foxStep(map, f, hero) {
+    if (f.done) return null;
+    var d = FOX_RULES[map.fox.rule].go(map, f, hero === undefined ? null : hero);
+    var doors = /^door/.test(map.fox.rule);
+    f.n++;
+    var ev = { stay: true };
+    if (d !== null && d !== undefined && foxOpen(map, f.r + DR[d], f.c + DC[d], doors)) {
+      f.dir = d;
+      f.r += DR[d];
+      f.c += DC[d];
+      ev.stay = false;
+      var k = f.r + ',' + f.c, ch = map.cells[f.r][f.c];
+      f.seen[k] = 1;
+      if (ch === 'e' && !f.eaten[k]) { f.eaten[k] = 1; ev.eat = true; }
+      if (ITEMS[ch] && !f.eaten[k]) { f.eaten[k] = 1; f.bag.push(ITEMS[ch]); ev.item = ITEMS[ch]; }
+      if (ch === 'T') f.done = true;
+    }
+    ev.r = f.r;
+    ev.c = f.c;
+    return ev;
+  }
+
+  // Toate pozițiile Vulpii (prima = startul); hero = comenzile eroului, pentru regulile care îl copiază.
+  function foxPath(map, max, hero) {
+    var f = newFox(map), out = [{ r: f.r, c: f.c }];
+    for (var i = 0; i < (hero ? hero.length : max || 40) && !f.done; i++) {
+      var ev = foxStep(map, f, hero ? ABS_DIR[hero[i]] : null);
+      out.push(ev);
+    }
+    return out;
   }
 
   function inside(map, r, c) {
@@ -133,6 +325,7 @@
     var st = { map: map, r: map.start.r, c: map.start.c, dir: dir || 0, won: false, failed: null, steps: 0,
       keys: 0, used: {}, crumbled: {}, coinsLeft: map.coins || 0, color: 1, bag: (map.pack || []).slice(), letters: [] };
     if (map.energy) st.energy = map.energy;
+    if (map.fox) st.fox = newFox(map);
     if (map.drawing) { st.drawn = {}; st.drawn[st.r + ',' + st.c] = 1; st.drawnCount = 1; }
     return st;
   }
@@ -316,6 +509,18 @@
     }
   }
 
+  // Misiunea 9: după comanda eroului mută Vulpea; hero = direcția comenzii (null la „Repară” și „Vorbește”)
+  function* foxTurn(st, node, hero) {
+    if (!st.fox || st.won || st.failed) return;
+    var ev = foxStep(st.map, st.fox, hero);
+    if (!ev) return;
+    if (st.fox.done) st.failed = 'fox';
+    ev.id = node.id;
+    ev.kind = 'fox';
+    ev.n = st.fox.n;
+    yield ev;
+  }
+
   function* runNode(node, st) {
     if (!tick(st)) { yield { id: node.id, kind: 'limit' }; return; }
     if (VAGUE[node.type]) {
@@ -331,6 +536,7 @@
       case 'up': case 'down': case 'left': case 'right':
         st.dir = ABS_DIR[node.type];
         yield* move(st, node);
+        yield* foxTurn(st, node, ABS_DIR[node.type]);
         break;
       case 'turnLeft':
         st.dir = (st.dir + 3) % 4;
@@ -342,9 +548,11 @@
         break;
       case 'talk':
         yield* act(st, node, 'G');
+        yield* foxTurn(st, node, null);
         break;
       case 'fix':
         yield* act(st, node, 'R');
+        yield* foxTurn(st, node, null);
         break;
       case 'repeat':
         for (var k = 0; k < node.n; k++) {
@@ -447,7 +655,7 @@
     while (!gen.next().done) { /* consumă pașii */ }
     if (map.dictation && !st.failed) judge(st);
     return { won: st.won, extra: !!st.extra, energy: st.energy, vague: st.vague || null, coinsLeft: st.coinsLeft,
-      missing: st.missing ? st.missing.length : 0, extraCells: st.extraCells ? st.extraCells.length : 0, failed: st.failed || (st.won ? null : 'ended'), hazard: st.hazard || null, bumped: st.bumped || null, noTarget: st.noTarget || null, noTool: st.noTool || null, bag: st.bag.slice(), letters: st.letters.slice(), r: st.r, c: st.c, steps: st.steps };
+      missing: st.missing ? st.missing.length : 0, extraCells: st.extraCells ? st.extraCells.length : 0, failed: st.failed || (st.won ? null : 'ended'), hazard: st.hazard || null, bumped: st.bumped || null, noTarget: st.noTarget || null, noTool: st.noTool || null, bag: st.bag.slice(), letters: st.letters.slice(), r: st.r, c: st.c, steps: st.steps, foxTurns: st.fox ? st.fox.n : 0 };
   }
 
   // Cifrul lui Cezar pe alfabetul românesc (31 de litere): fiecare literă „fuge” n pași înainte.
@@ -459,6 +667,7 @@
   }
 
   var api = {
+    ABS_DIR: ABS_DIR, FOX_RULES: FOX_RULES, foxPath: foxPath, putStones: putStones,
     COSTS: COSTS, stepCost: stepCost, ALPHABET: ALPHABET, caesar: caesar, DR: DR, DC: DC, CONTAINERS: CONTAINERS, VAGUE: VAGUE, STEP_LIMIT: STEP_LIMIT, judge: judge,
     ITEMS: ITEMS, ITEM_INFO: ITEM_INFO, REQ: REQ, parseCond: parseCond, testCond: testCond, countItem: countItem, parseGrid: parseGrid, fillGrid: fillGrid, isOpen: isOpen, cellAt: cellAt, INK: INK, hazardAt: hazardAt, newState: newState, run: runList,
     countBlocks: countBlocks, usedTypes: usedTypes, makeNode: makeNode,

@@ -503,6 +503,7 @@
     if (w.id === BUG_WORLD) renderBugFair(sec);
     if (w.id === CIPHER_WORLD) renderCipherFair(sec);
     if (w.id === STRATEGY_WORLD) renderTournament(sec);
+    if (w.id === DUEL_WORLD) renderDuelBadge(sec);
   }
 
   $('map-change-avatar').addEventListener('click', showAvatar);
@@ -626,6 +627,7 @@
 
   function openLevel(level) {
     stopRun();
+    stopTraces();
     var saved = profile.drafts[level.id] || (profile.progress[level.id] || {}).program || [];
     // programele salvate cu blocuri care nu mai sunt în nivel (de ex. rotirile scoase) nu se mai încarcă
     if (Object.keys(Engine.usedTypes(saved)).some(function (t) { return level.blocks.indexOf(t) < 0; })) saved = [];
@@ -635,7 +637,8 @@
     if (level.buggy) saved = Engine.fromCompact(level.buggy);
     // desenul dictat cu runda 1: întâi o singură instrucțiune vagă (până când nivelul e terminat o dată)
     var round = level.round1 && !profile.progress[level.id] && !(profile.round1Done || {})[level.id] && !preview ? 1 : 2;
-    game = { level: level, mapIndex: 0, map: null, editor: null, run: null, round: round, solved: {}, lastVariant: null, forceVariant: null, pack: savedPack(level) };
+    game = { level: level, mapIndex: 0, map: null, editor: null, run: null, round: round, solved: {}, lastVariant: null, forceVariant: null, pack: savedPack(level),
+      stones: savedStones(level), duel: newDuel(level) };
     mapWorld = level.world; // „← Hartă” din joc te duce înapoi la misiunea nivelului
     var world = worldById(level.world);
     // invențiile (Misiunea 6): numele le-a scris un copil, așa că merg doar prin textContent
@@ -652,8 +655,11 @@
     makeEditor(round === 1 ? [level.round1] : level.blocks, round === 1 ? 1 : level.maxBlocks, round === 1 ? [] : saved);
     show('screen-game'); // întâi afișăm ecranul, ca tabla să-și poată măsura lățimea
     loadMap(0);
-    document.querySelector('.game').classList.remove('hunting', 'planting');
+    document.querySelector('.game').classList.remove('hunting', 'planting', 'duel-prep');
+    $('duel').hidden = true;
+    $('duel-strip').hidden = true;
     if (level.buggy) startHunt(Bugs.bugIds(game.editor.getProgram(), level.bugs));
+    if (level.duel) showDuelPrep(); // Misiunea 9: întâi urmele Vulpii, apoi cursa
   }
 
   function badConds(list, conds) {
@@ -722,7 +728,7 @@
   // harta curentă: de unde pornește personajul, încotro privește, unde e comoara
   function pythonContext() {
     if (!game || !game.map) return null;
-    var m = game.level.maps[game.mapIndex];
+    var m = mapDef();
     return { map: game.map, grid: m.grid, variants: m.variants, dir: game.dir, blocks: game.level.blocks, pack: game.level.pack ? game.pack : null };
   }
 
@@ -904,7 +910,7 @@
     N: ' npc', W: ' npc', G: ' npc guard', R: ' broken',
     Y: ' npc guard', Z: ' npc', J: ' npc', '4': ' npc', '5': ' npc', '6': ' npc',
     X: ' door', H: ' door archive', '1': ' door red', '2': ' door blue', '3': ' door notes', d: ' dark', '%': ' bushes',
-    '>': ' push', '<': ' push', '^': ' push', v: ' push', '*': ' letter', '=': ' wordgate', s: ' sand', m: ' mud', '+': ' charger' };
+    '>': ' push', '<': ' push', '^': ' push', v: ' push', '*': ' letter', '=': ' wordgate', s: ' sand', m: ' mud', '+': ' charger', e: ' grape' };
   // ce se vede pe pătrățelele cu surprize
   var TILE_HTML = {
     K: '<span class="tile">🔑</span>', M: '<span class="tile">🪙</span>', O: '<span class="tile">🌀</span>',
@@ -914,7 +920,7 @@
     '<': '<span class="tile arrow" style="--rot:180deg">➜</span>', '^': '<span class="tile arrow" style="--rot:-90deg">➜</span>',
     X: '<span class="tile">🚪</span>', H: '<span class="tile">🗄️</span>', '1': '<span class="tile">🚪</span>',
     '2': '<span class="tile">🚪</span>', '3': '<span class="tile">🏡</span>', '%': '<span class="tile">🌿</span>',
-    '+': '<span class="tile">🔋</span>'
+    '+': '<span class="tile">🔋</span>', e: '<span class="tile">🍇</span>'
   };
   // obiectele pe care detectivul le pune în rucsac (Misiunea 4)
   Object.keys(Engine.ITEMS).forEach(function (ch) {
@@ -930,6 +936,7 @@
     board.innerHTML = '';
     fillBoard(board, map, size, game.level.colors).id = 'hero';
     drawNpcs();
+    drawFox();
     renderEnvelope();
     renderCipher();
     renderPacker();
@@ -1019,10 +1026,11 @@
         if (TILE_HTML[ch]) cell.innerHTML = TILE_HTML[ch];
         if (ch === '*') cell.innerHTML = '<span class="tile ltr">' + esc(map.letterAt[r + ',' + c] || '?') + '</span>';
         if (ch === '=') cell.innerHTML = '<span class="tile">🚪</span>';
-        if (r === map.start.r && c === map.start.c) cell.classList.add('start');
+        if (map.start && r === map.start.r && c === map.start.c) cell.classList.add('start');
         board.appendChild(cell);
       }
     }
+    if (!map.start) return null; // hărțile de probă ale Vulpii n-au erou
     var hero = document.createElement('div');
     hero.className = 'hero';
     hero.innerHTML = '<div class="hero-arrow"></div><div class="hero-body"><img alt=""></div>';
@@ -1055,6 +1063,7 @@
     if (hero) hero.classList.remove('tired', 'bump', 'happy', 'fall', 'fall-lava', 'fall-water', 'fall-hole', 'fall-mimic', 'fall-broken', 'pen2');
     placeHero(game.map.start.r, game.map.start.c, game.dir, true);
     markTrail(game.map.start.r, game.map.start.c);
+    resetFox();
     fogBoard();
     renderBackpack(game.map.pack); // rucsacul se golește la fiecare rulare (la Misiunea 8 rămân uneltele alese)
     renderBattery(game.map.energy);
@@ -1194,6 +1203,8 @@
     } else if (ev.kind === 'stray') {
       placeHero(st.r, st.c, st.dir);
       strayHero(st.r, st.c);
+    } else if (ev.kind === 'fox') {
+      foxMoved(ev);
     } else if (ev.kind === 'tired') {
       playBump();
       $('hero').classList.add('tired');
@@ -1215,7 +1226,10 @@
     }
     // verificările buclelor trec mai repede decât pașii, ca să nu plictisească; alunecarea e mai rapidă
     var wait = ev.kind === 'slide' ? speed() * 0.6 : ev.kind !== 'check' ? speed() : speed() * (ev.result === undefined ? 0.3 : 0.7);
-    if (run.auto) run.timer = setTimeout(stepOnce, wait);
+    // Misiunea 9: Vulpea mută imediat după erou, și la „Pas cu pas”
+    var foxNext = game.map.fox && ev.kind !== 'fox' && ev.kind !== 'check';
+    if (game.map.fox && ev.kind !== 'check') wait = speed() * (foxNext ? 0.4 : 0.75);
+    if (run.auto || foxNext) run.timer = setTimeout(stepOnce, wait);
   }
 
   function repairBridge(ev) {
@@ -1245,7 +1259,7 @@
       if (npc.suspect) setGuide(npc.who + ' ' + npc.say + ' ' + npc.clue, 'good');
       else if (npc.clue) setGuide(npc.who + ' ' + npc.clue, 'good');
       run.paused = false;
-      if (run.auto) run.timer = setTimeout(stepOnce, speed());
+      if (run.auto || game.map.fox) run.timer = setTimeout(stepOnce, speed());
     }
     var dosar = npc.dosar && CHALLENGES.filter(function (x) { return x.id === npc.dosar; })[0];
     if (game.solved[key] || (dosar && profile.progress[dosar.id])) goOn();
@@ -1584,6 +1598,7 @@
     var w = game && game.level ? game.level.world : null;
     if (w === 5) return { call: 'vânătorule', noun: 'Un vânător de bug-uri', icon: '🐞', like: 'un adevărat vânător de bug-uri' };
     if (w === 7) return { call: 'criptografule', noun: 'Un criptograf', icon: '🔐', like: 'un adevărat criptograf' };
+    if (w === DUEL_WORLD) return { call: 'recrutule', noun: 'Un erou al minții', icon: '🦊', like: 'un adevărat erou al minții' };
     if (w === STRATEGY_WORLD) return { call: 'strategule', noun: 'Un strateg', icon: '♟️', like: 'un adevărat strateg' };
     return { call: 'detective', noun: 'Un detectiv', icon: '🔍', like: 'un adevărat detectiv' };
   }
@@ -1648,7 +1663,10 @@
       vagueResult(st.vague);
       return;
     }
-    if (st.failed === 'energy') {
+    if (st.failed === 'fox') {
+      why = 'Vulpea a ajuns prima la comoară.';
+      setGuide(why + ' Numerele arată pașii ei. Găsești un plan mai rapid?', 'bad');
+    } else if (st.failed === 'energy') {
       why = 'Bateria lui ' + heroName(profile) + ' s-a golit înainte de comoară.';
       setGuide(why + ' Compară încă o dată drumurile.', 'bad');
     } else if (st.failed === 'noTarget') {
@@ -1720,7 +1738,7 @@
     if (run.luck) setGuide('Sub căsuțele „?” a fost altceva de data asta, iar programul nu a mers. ' + why, 'bad');
     setTimeout(function () {
       if (!game || game.run || game.level !== level) return;
-      if (run.luck) showLuck(why, bugId); else if (st.failed === 'energy') showTired(why); else showBug(why, bugId);
+      if (run.luck) showLuck(why, bugId); else if (st.failed === 'fox') showFoxWon(st.fox.n); else if (st.failed === 'energy') showTired(why); else showBug(why, bugId);
     }, st.failed === 'hazard' ? 1100 : 500);
   }
 
@@ -1800,7 +1818,7 @@
     if (hunted) stars = game.lantern ? 2 : 3;
     // programul mai avea pași după final (repetări sau blocuri în plus): nu e perfect
     // Misiunea 8: stelele vin doar din energia rămasă, iar în „blocks” salvăm energia consumată (mai puțin = mai bine)
-    var start = game.map.energy, left = start ? energyLeft(prog) : 0;
+    var start = level.best ? game.map.energy : 0, left = start ? energyLeft(prog) : 0;
     if (start) {
       stars = left >= level.best ? 3 : left >= level.best - 2 ? 2 : 1;
       blocks = start - left;
@@ -1826,6 +1844,7 @@
       finale = clue ? finale[clue] : 'Cazul e închis, detectivule! Perna Bufniței se întoarce acasă.';
     }
     if (finale) body += '<p class="world-done">' + finale + '</p>';
+    if (game.duel) body += duelResult(level);
     if (hunted) {
       body += game.lantern
         ? '<p>Ai prins gândacul cu ajutorul Lanternei 🔦. Data viitoare încearcă să-l găsești din prima, doar urmărind programul cu degetul!</p>'
@@ -2531,6 +2550,7 @@
   // harta curentă, împreună cu uneltele din rucsac
   function mapDef() {
     var m = game.level.maps[game.mapIndex];
+    if (game.level.stones) m = Object.assign({}, m, { grid: Engine.putStones(m.grid, game.stones) }); // Misiunea 9
     return game.level.pack ? Object.assign({}, m, { pack: game.pack }) : m;
   }
 
@@ -2591,13 +2611,14 @@
     var pct = Math.min(100, Math.round(left / start * 100));
     var html = '<div class="bt-top' + (mood ? ' ' + mood : '') + '"><b>⚡ ' + left + '</b><span class="bt-bar"><span class="' +
       (pct <= 25 ? 'low' : pct <= 50 ? 'mid' : '') + '" style="width:' + pct + '%"></span></span><small>la start: ' + start + '</small></div><div class="bt-costs">';
-    TERRAIN.forEach(function (t) {
+    if (!duelSees('costs')) html += '<span>❔ Cât costă terenul știe Recrutul 1</span>';
+    else TERRAIN.forEach(function (t) {
       if (all.indexOf(t[0]) >= 0) html += '<span>' + t[1] + ' ' + t[2] + ' <b>' + Engine.stepCost(t[0]) + '</b></span>';
     });
     if (all.indexOf('+') >= 0) html += '<span class="plus">🔋 stație <b>+' + game.map.charge + '</b></span>';
-    if (/[^#.STsmIO+L]/.test(all)) html += '<span>restul <b>1</b></span>';
+    if (duelSees('costs') && /[^#.STsmIO+L]/.test(all)) html += '<span>restul <b>1</b></span>';
     var done = profile.progress[game.level.id];
-    if (done) html += '<span class="best">cel mai bun plan al tău: rămân <b>' + (start - done.blocks) + '</b></span>';
+    if (done && game.level.best) html += '<span class="best">cel mai bun plan al tău: rămân <b>' + (start - done.blocks) + '</b></span>';
     box.innerHTML = html + '</div>';
   }
 
@@ -2672,6 +2693,478 @@
       row.className = 'tourney-row';
       row.textContent = x.name + ' · ' + x.left + ' ⚡';
       if (x.stars === 3) row.classList.add('top');
+      box.appendChild(row);
+    });
+  }
+
+  // ================= Misiunea 9 · Duelul cu Vulpea =================
+  // Un nivel are două părți: pregătirea (roluri, urme, cartonașe) și cursa. game.duel ține minte ce a ales copilul:
+  // { role: null = nealesă, 0 = singur, 1–3 = recrutul; card: regula ghicită; tapped: prezicerea; race: a început cursa }.
+  // Jocul nu spune dacă regula e bună decât după cursă, iar alegerea nu schimbă stelele.
+  var DUEL_WORLD = 9, MIRROR_ID = 90;
+  var DUEL_SEES = { t: 'urma Vulpii', map: 'harta cursei', code: 'programul stricat', signs: 'semnele din pădure', costs: 'cât costă terenul',
+    tools: 'uneltele', stones: 'locurile pentru pietre', v0: 'ce se întâmplă dacă sub „?” e 🔑', v1: 'ce se întâmplă dacă sub „?” e 🔦' };
+  var TOOL_USE = { key: 'deschide ușa 🚪', lamp: 'luminează întunericul', boat: 'trece apa' };
+
+  function newDuel(level) {
+    return level.duel ? { role: level.duel.roles ? null : 0, card: null, tapped: false, race: false, timers: [], boards: [] } : null;
+  }
+
+  // copilul vede lucrul ăsta? (singur vede tot)
+  function duelSees(key) {
+    var d = game.duel, roles = game.level.duel && game.level.duel.roles;
+    return !d || !roles || !d.role || roles[d.role - 1].indexOf(key) >= 0 ||
+      !roles.some(function (r) { return r.indexOf(key) >= 0; }); // ce nu e împărțit văd toți
+  }
+
+  function savedStones(level) {
+    if (!level.stones) return [];
+    var ok = level.stones.spots.map(String), list = (profile.stones || {})[level.id];
+    return (Array.isArray(list) ? list : []).filter(function (a, i, all) {
+      return Array.isArray(a) && ok.indexOf(String(a)) >= 0 && all.map(String).indexOf(String(a)) === i;
+    }).slice(0, level.stones.n);
+  }
+
+  function setStones(list) {
+    game.stones = list;
+    if (!profile.stones) profile.stones = {};
+    profile.stones[game.level.id] = clone(list);
+    save();
+    useVariant(game.lastVariant || undefined);
+    renderBoard();
+    renderDuelStrip();
+  }
+
+  // pe tabla cursei: atingi un loc punctat ca să pui sau să iei o piatră
+  function stoneTap(e) {
+    if (!game || !game.level || !game.level.stones || game.run) return;
+    var cell = e.target.closest('.cell.spot');
+    if (!cell) return;
+    var rc = cell.dataset.rc.split(',').map(Number), k = String(rc);
+    var rest = game.stones.filter(function (a) { return String(a) !== k; });
+    if (rest.length < game.stones.length) { setStones(rest); return; }
+    if (game.stones.length >= game.level.stones.n) { setGuide('Ai pus toate pietrele. Atinge una ca s-o iei înapoi, apoi pune-o în alt loc.', 'warn'); return; }
+    setStones(game.stones.concat([rc]));
+    playDing(420);
+  }
+  $('board').addEventListener('click', stoneTap);
+
+  function markSpots(cellOf) {
+    if (!game.level.stones) return;
+    game.level.stones.spots.forEach(function (a) { var c = cellOf(a[0], a[1]); if (c) c.classList.add('spot'); });
+  }
+
+  // semnele din pădure (nivelul „Săgețile mincinoase”); cine nu le vede primește un semn de întrebare
+  var SIGN_ROT = { right: 0, down: 90, left: 180, up: -90 };
+  function drawSigns(map, cellOf, hidden) {
+    var signs = (map.fox && map.fox.signs) || {};
+    Object.keys(signs).forEach(function (k) {
+      var rc = k.split(',').map(Number), cell = cellOf(rc[0], rc[1]);
+      if (!cell) return;
+      var s = document.createElement('span');
+      s.className = 'sign' + (hidden ? ' hidden-sign' : '');
+      s.innerHTML = hidden ? '?' : '<i style="--rot:' + SIGN_ROT[signs[k]] + 'deg">➜</i>';
+      cell.appendChild(s);
+    });
+  }
+
+  function foxElement() {
+    var f = document.createElement('div');
+    f.className = 'fox';
+    f.innerHTML = '<span class="fox-face" role="img" aria-label="Vulpea">🦊</span><span class="fox-bag"></span>';
+    return f;
+  }
+
+  // urma: numărul pasului rămâne pe pătrățel; unde Vulpea a stat pe loc sunt două numere
+  function footprint(cell, n) {
+    if (!cell) return;
+    var p = cell.querySelector('.paw');
+    if (!p) {
+      p = document.createElement('span');
+      p.className = 'paw';
+      cell.appendChild(p);
+    }
+    p.textContent = p.textContent ? p.textContent + ' ' + n : String(n);
+  }
+
+  // ---------- Vulpea pe tabla cursei ----------
+  function drawFox() {
+    var map = game.map;
+    if (!map.fox) return;
+    $('board').appendChild(foxElement()).id = 'fox';
+    drawSigns(map, cellEl, !duelSees('signs'));
+    markSpots(cellEl);
+  }
+
+  function placeFox(r, c, instant) {
+    var f = $('fox');
+    if (!f) return;
+    f.style.setProperty('--fox-speed', Math.min(speed() * 0.7, 300) + 'ms'); // nu rămâne în urmă la viteza mare
+    if (instant) f.style.transition = 'none';
+    f.style.transform = 'translate(' + c * game.cell + 'px,' + r * game.cell + 'px)';
+    if (instant) { void f.offsetWidth; f.style.transition = ''; }
+  }
+
+  function resetFox() {
+    if (!game.map.fox || !$('fox')) return;
+    qsa('#board .paw').forEach(function (p) { p.remove(); });
+    $('fox').className = 'fox';
+    $('fox').querySelector('.fox-bag').textContent = '';
+    placeFox(game.map.fox.start.r, game.map.fox.start.c, true);
+  }
+
+  function foxMoved(ev) {
+    var el = cellEl(ev.r, ev.c), f = $('fox');
+    placeFox(ev.r, ev.c);
+    footprint(el, ev.n);
+    if (f) { f.classList.remove('stay'); if (ev.stay) { void f.offsetWidth; f.classList.add('stay'); } }
+    if (ev.eat || ev.item) {
+      game.tilesDirty = true;
+      if (el) el.classList.add('taken');
+      if (ev.item && f) f.querySelector('.fox-bag').textContent = Engine.ITEM_INFO[ev.item].icon;
+    }
+    var fog = el && el.querySelector('.fog');
+    if (fog) { fog.classList.add('gone'); setTimeout(function () { fog.remove(); }, 300); }
+    if (game.run.st.failed === 'fox' && f) f.classList.add('won');
+  }
+
+  function showFoxWon(steps) {
+    playBump();
+    showModal({
+      art: '<div class="modal-chest modal-emoji" aria-hidden="true">🦊</div>',
+      title: 'Vulpea a ajuns prima!',
+      body: '<p>Ea a ajuns la comoară la pasul <b>' + steps + '</b>. Numerele de pe hartă arată pe unde a trecut.</p>' +
+        '<p class="bug-hint">Nu e neapărat un bug. Numără câți pași face programul tău' +
+        (game.level.stones ? ' și gândește-te unde ai pus pietrele' : game.level.pack ? ' și ce ai pus în rucsac' : '') + '.</p>',
+      actions: [{ label: 'Mă uit la urme 🐾', cls: 'btn-ghost', onClick: showDuelPrep }, { label: 'Schimb programul', cls: 'btn-primary' }]
+    });
+  }
+
+  // după cursă aflăm regula adevărată
+  function duelResult(level) {
+    var rule = Engine.FOX_RULES[level.maps[0].fox.rule], right = game.duel.card === level.maps[0].fox.rule;
+    return '<p class="duel-rule">' + (right ? '🎯 Ai ghicit regula Vulpii!' : '🦊 Regula Vulpii era alta decât cea aleasă de tine:') +
+      '<b>' + rule.icon + ' ' + rule.txt + '</b></p>';
+  }
+
+  // ---------- Pregătirea: roluri, urme, cartonașe ----------
+  function stopTraces() {
+    if (!game || !game.duel) return;
+    game.duel.timers.forEach(clearTimeout);
+    game.duel.timers = [];
+  }
+
+  function showDuelPrep() {
+    stopRun();
+    game.duel.race = false;
+    document.querySelector('.game').classList.add('duel-prep');
+    $('duel').hidden = false;
+    renderDuel();
+    window.scrollTo(0, 0);
+  }
+
+  function startRace() {
+    stopTraces();
+    game.duel.race = true;
+    $('duel').hidden = true;
+    $('duel').innerHTML = '';
+    document.querySelector('.game').classList.remove('duel-prep');
+    renderBoard(); // tabla n-a putut măsura cât timp era ascunsă
+    renderDuelStrip();
+    if (!game.hunt) setGuide(levelHint());
+    window.scrollTo(0, 0);
+  }
+
+  // fâșia de deasupra hărții, în timpul cursei: regula ghicită și drumul înapoi la urme
+  function renderDuelStrip() {
+    var box = $('duel-strip'), d = game.duel;
+    box.hidden = !d;
+    if (!d) return;
+    var rule = d.card && Engine.FOX_RULES[d.card], st = game.level.stones;
+    box.innerHTML = '<p>' + (rule ? '<b>Regula ghicită de tine:</b> ' + rule.icon + ' ' + rule.txt : '') + '</p>' +
+      (st ? '<span class="ds-stones">🪨 ' + game.stones.length + ' din ' + st.n + '</span>' : '') +
+      '<button type="button" class="btn btn-soft btn-sm">🐾 ' + (d.role ? 'Recrutul ' + d.role + ' · indicii' : 'Urmele') + '</button>';
+    box.querySelector('button').addEventListener('click', showDuelPrep);
+  }
+
+  // o tablă mică, doar de privit; opts: { signs: ascunde semnele, stones, fox }
+  function duelBoard(box, map, opts) {
+    opts = opts || {};
+    var board = document.createElement('div');
+    board.className = 'board duel-board';
+    box.appendChild(board);
+    var mb = { map: map, board: board, size: 16 }; // mărimea bună o află fit(), când toate părțile sunt pe ecran
+    mb.fit = function () {
+      var cs = getComputedStyle(box), w = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 20;
+      mb.size = Math.max(16, Math.floor(Math.min(w / map.cols, 330 / map.rows, 50)));
+      mb.reset();
+    };
+    game.duel.boards.push(mb);
+    mb.cell = function (r, c) { return board.querySelector('[data-rc="' + r + ',' + c + '"]'); };
+    mb.put = function (el, r, c) { if (el) el.style.transform = 'translate(' + c * mb.size + 'px,' + r * mb.size + 'px)'; };
+    mb.reset = function () {
+      board.innerHTML = '';
+      mb.hero = fillBoard(board, map, mb.size);
+      if (mb.hero) {
+        mb.hero.querySelector('.hero-arrow').hidden = true;
+        mb.put(mb.hero, map.start.r, map.start.c);
+      }
+      mb.fox = board.appendChild(foxElement());
+      mb.put(mb.fox, map.fox.start.r, map.fox.start.c);
+      drawSigns(map, mb.cell, opts.hideSigns);
+      if (opts.stones) markSpots(mb.cell);
+      Object.keys(map.hidden).forEach(function (k) {
+        if (opts.open) return;
+        var rc = k.split(',').map(Number), q = document.createElement('span');
+        q.className = 'fog';
+        q.textContent = '?';
+        mb.cell(rc[0], rc[1]).appendChild(q);
+      });
+    };
+    mb.reset();
+    return mb;
+  }
+
+  // Vulpea merge pe tabla mică; hero = comenzile eroului (la ultimul nivel ea se mișcă după el)
+  function playFox(mb, path, hero, done) {
+    var r = mb.map.start ? mb.map.start.r : 0, c = mb.map.start ? mb.map.start.c : 0, i = 0, d = game.duel;
+    mb.reset();
+    function tick() {
+      i++;
+      if (!game || game.duel !== d || !mb.board.isConnected || i >= path.length) { if (done && mb.board.isConnected) done(); return; }
+      var p = path[i];
+      if (hero) {
+        var k = Engine.ABS_DIR[hero[i - 1]];
+        r += Engine.DR[k];
+        c += Engine.DC[k];
+        mb.put(mb.hero, r, c);
+      }
+      mb.put(mb.fox, p.r, p.c);
+      var el = mb.cell(p.r, p.c);
+      footprint(el, i);
+      mb.fox.classList.remove('stay');
+      if (p.stay) { void mb.fox.offsetWidth; mb.fox.classList.add('stay'); }
+      if ((p.eat || p.item) && el) el.classList.add('taken');
+      if (p.item) mb.fox.querySelector('.fox-bag').textContent = Engine.ITEM_INFO[p.item].icon;
+      d.timers.push(setTimeout(tick, 620));
+    }
+    d.timers.push(setTimeout(tick, 350));
+  }
+
+  function duelPart(parent, title, text) {
+    var sec = document.createElement('div');
+    sec.className = 'duel-part';
+    sec.innerHTML = '<h4>' + title + '</h4>' + (text ? '<p>' + text + '</p>' : '');
+    parent.appendChild(sec);
+    return sec;
+  }
+
+  function costChips() {
+    var all = game.level.maps[0].grid.join('');
+    return '<div class="bt-costs">' + TERRAIN.map(function (t) {
+      return all.indexOf(t[0]) < 0 ? '' : '<span>' + t[1] + ' ' + t[2] + ' <b>' + Engine.stepCost(t[0]) + '</b></span>';
+    }).join('') + '<span>restul <b>1</b></span><span class="plus">⚡ bateria ta <b>' + game.level.maps[0].energy + '</b></span></div>';
+  }
+
+  function duelClues(box) {
+    var level = game.level, d = level.duel, m = level.maps[0], solo = !game.duel.role;
+    function sees(k) { return duelSees(k); }
+    d.traces.forEach(function (t, i) {
+      if (!sees('t' + i)) return;
+      var many = d.traces.length > 1;
+      var sec = duelPart(box, '🐾 Urma Vulpii' + (many ? ' (recrutul ' + (i + 1) + ')' : ''),
+        t.hero ? 'Aici se mișcă și eroul. Privește ce face Vulpea după fiecare pas al lui.' : 'O hartă de probă. Privește pe unde merge Vulpea.');
+      if (t.hero) sec.insertAdjacentHTML('beforeend', '<p class="duel-cmds">Eroul: ' + t.hero.map(function (x) { return ARROW_ICON[x]; }).join(' ') + '</p>');
+      var map = Engine.parseGrid(t.grid, undefined, { fox: { rule: m.fox.rule, signs: t.signs }, energy: m.energy });
+      var mb = duelBoard(sec, map);
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn btn-soft';
+      b.textContent = '▶ Vezi cum merge';
+      b.addEventListener('click', function () {
+        audioCtx();
+        b.disabled = true;
+        playFox(mb, Engine.foxPath(map, 40, t.hero), t.hero, function () { b.disabled = false; b.textContent = '↺ Încă o dată'; });
+      });
+      sec.appendChild(b);
+    });
+    if (!d.roles) return;
+    var grid = Engine.putStones(m.grid, game.stones);
+    if (sees('map') && !m.variants && d.traces.length === 1) {
+      var txt = level.stones && sees('stones') ? 'Locurile punctate sunt pentru cele ' + level.stones.n + ' pietre. Le pui când începe cursa.'
+        : Object.keys(m.fox.signs || {}).length && sees('signs') ? 'Semnele galbene le citește doar Vulpea, în felul ei.' : 'Aici se ține cursa.';
+      duelBoard(duelPart(box, '🗺️ Harta cursei', txt), Engine.parseGrid(grid, undefined, m), { stones: sees('stones'), hideSigns: !sees('signs') });
+    }
+    if (m.variants) m.variants.forEach(function (v, i) {
+      if (!sees('v' + i)) return;
+      var info = Engine.ITEM_INFO[Engine.ITEMS[v]];
+      duelBoard(duelPart(box, '❓ Dacă sub „?” e ' + info.icon, 'Pe unde ar merge bine eroul în cazul ăsta? ⚡ Bateria: ' + m.energy + '.'),
+        Engine.parseGrid(m.grid, v, m), { open: true });
+    });
+    if (level.buggy && sees('code')) {
+      duelPart(box, '🐞 Programul stricat', 'Citește-l colegului, cartonaș cu cartonaș. Unde o ia eroul razna?')
+        .appendChild(staticProgram(Engine.fromCompact(level.buggy)));
+    }
+    if (level.pack && sees('costs')) duelPart(box, '⚡ Cât costă terenul').insertAdjacentHTML('beforeend', costChips());
+    if (level.pack && sees('tools')) {
+      duelPart(box, '🎒 Uneltele', 'În rucsac încape una singură.').insertAdjacentHTML('beforeend', '<div class="bt-costs">' + level.pack.options.map(function (t) {
+        var x = Engine.ITEM_INFO[t];
+        return '<span>' + x.icon + ' ' + x.ro + ': ' + TOOL_USE[t] + '</span>';
+      }).join('') + '</div>');
+    }
+    if (!solo) {
+      var other = d.roles.map(function (r, i) {
+        if (i + 1 === game.duel.role) return '';
+        var names = r.filter(function (k) { return !sees(k); }).map(function (k) { return DUEL_SEES[k] || DUEL_SEES.t; });
+        return names.length ? '<li><b>Recrutul ' + (i + 1) + '</b> vede ' + names.join(', ') + '.</li>' : '';
+      }).join('');
+      duelPart(box, '🗣️ Vorbiți între voi', 'Tu nu vezi tot. Întreabă și povestește, fără să vă uitați unul la ecranul celuilalt:').insertAdjacentHTML('beforeend', '<ul>' + other + '</ul>');
+    }
+  }
+
+  function renderRoles(box) {
+    var n = game.level.duel.roles.length;
+    var sec = duelPart(box, n === 2 ? '🤝 Nivel în doi' : '🤝 Nivel în trei',
+      'Deschideți nivelul fiecare pe laptopul lui și alegeți roluri diferite. Fiecare vede doar o parte din indicii, apoi scrieți același plan.' +
+      (n === 3 ? ' Dacă sunteți doar doi, unul dintre voi face pe rând rolurile 2 și 3.' : ''));
+    sec.classList.add('wide');
+    var row = document.createElement('div');
+    row.className = 'duel-roles';
+    function pick(label, role, cls) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn ' + cls;
+      b.textContent = label;
+      b.addEventListener('click', function () { game.duel.role = role; renderDuel(); });
+      row.appendChild(b);
+    }
+    for (var i = 1; i <= n; i++) pick('Recrutul ' + i, i, 'btn-primary');
+    pick('Joc singur', 0, 'btn-ghost');
+    sec.appendChild(row);
+  }
+
+  function renderCards(box) {
+    var level = game.level, sec = duelPart(box, '🃏 Care e regula Vulpii?', 'Alege cartonașul care se potrivește cu tot ce ai văzut' +
+      (game.duel.role ? ' și ce ți-a povestit colegul' : '') + '. Afli dacă ai ghicit după cursă.');
+    sec.classList.add('wide');
+    var row = document.createElement('div');
+    row.className = 'duel-cards';
+    level.duel.cards.forEach(function (c) {
+      var rule = Engine.FOX_RULES[c], b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'duel-card' + (game.duel.card === c ? ' on' : '');
+      b.setAttribute('aria-pressed', game.duel.card === c ? 'true' : 'false');
+      b.innerHTML = '<span aria-hidden="true">' + rule.icon + '</span>' + rule.txt;
+      b.addEventListener('click', function () {
+        game.duel.card = c;
+        qsa('#duel .duel-card').forEach(function (x) { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
+        $('duel-go').disabled = !!level.duel.predict && !game.duel.tapped;
+        if ($('duel-predict') && $('duel-predict').hidden) { $('duel-predict').hidden = false; game.duel.boards[game.duel.boards.length - 1].fit(); }
+      });
+      row.appendChild(b);
+    });
+    sec.appendChild(row);
+  }
+
+  // nivelul 1: copilul arată cu degetul unde va fi Vulpea pe harta cursei, apoi o vede mergând
+  function renderPredict(box) {
+    var m = game.level.maps[0], n = game.level.duel.predict;
+    var sec = duelPart(box, '👉 Unde va fi Vulpea după ' + n + ' pași?', 'Asta e harta cursei. Aplică regula cu degetul, apoi atinge pătrățelul.');
+    sec.classList.add('wide');
+    sec.id = 'duel-predict';
+    var map = Engine.parseGrid(m.grid, undefined, m), mb = duelBoard(sec, map);
+    var say = document.createElement('p');
+    say.className = 'duel-say';
+    say.setAttribute('aria-live', 'polite');
+    sec.appendChild(say);
+    var busy = false;
+    mb.board.classList.add('tappable');
+    mb.board.addEventListener('click', function (e) {
+      var cell = e.target.closest('.cell.path');
+      if (!cell || busy) return;
+      busy = true;
+      var rc = cell.dataset.rc, path = Engine.foxPath(map, n), end = path[path.length - 1];
+      say.textContent = 'Să vedem…';
+      playFox(mb, path, null, function () {
+        busy = false;
+        game.duel.tapped = true;
+        $('duel-go').disabled = !game.duel.card;
+        mb.cell(rc.split(',')[0], rc.split(',')[1]).classList.add('guess');
+        var ok = rc === end.r + ',' + end.c;
+        say.textContent = ok ? 'Exact acolo! 🎯 Acum știi pe unde vine.' : 'A ajuns în altă parte. Uită-te la pașii numerotați: se potrivesc cu cartonașul tău? Poți încerca din nou.';
+        playDing(ok ? 1100 : 500);
+      });
+    });
+    sec.hidden = !game.duel.card; // întâi regula, apoi prezicerea
+  }
+
+  function renderDuel() {
+    stopTraces();
+    game.duel.boards = [];
+    var box = $('duel'), d = game.duel, level = game.level;
+    box.innerHTML = '<div class="duel-head"><span class="duel-fox" aria-hidden="true">🦊</span><div><h3>Vulpea are o regulă secretă</h3>' +
+      '<ol class="duel-steps"><li>Privește urmele</li><li>Ghicește regula</li><li>Câștigă cursa</li></ol></div></div><div class="duel-parts"></div>';
+    var parts = box.querySelector('.duel-parts');
+    if (d.role === null) { renderRoles(parts); return; }
+    if (level.duel.roles) {
+      var who = document.createElement('button');
+      who.type = 'button';
+      who.className = 'btn btn-ghost btn-sm';
+      who.textContent = (d.role ? 'Recrutul ' + d.role : 'Joc singur') + ' · schimbă rolul';
+      who.addEventListener('click', function () { d.role = null; renderDuel(); });
+      box.querySelector('.duel-head').appendChild(who);
+    }
+    duelClues(parts);
+    if (parts.children.length === 1) parts.firstChild.classList.add('wide');
+    renderCards(parts);
+    if (level.duel.predict) renderPredict(parts);
+    var go = document.createElement('button');
+    go.type = 'button';
+    go.id = 'duel-go';
+    go.className = 'btn btn-go btn-big';
+    go.textContent = 'La cursă! 🏁';
+    go.disabled = !d.card || (!!level.duel.predict && !d.tapped);
+    go.addEventListener('click', startRace);
+    box.appendChild(go);
+    fitDuelBoards();
+  }
+
+  function fitDuelBoards() { game.duel.boards.forEach(function (mb) { if (mb.board.clientWidth) mb.fit(); }); }
+
+  // ---------- Insigna și panoul profesorului ----------
+  function duelPerfect(progress) {
+    return worldLevels(worldById(DUEL_WORLD)).filter(function (l) { return (progress[l.id] || {}).stars === 3; }).length;
+  }
+  function hasMindBadge(progress) { return !!progress[MIRROR_ID] && duelPerfect(progress) >= 5; }
+
+  function renderDuelBadge(sec) {
+    var p = profile, box = document.createElement('div'), perfect = duelPerfect(p.progress);
+    box.className = 'badge-box';
+    box.innerHTML = '<h3>🏅 Insigna Erou al minții</h3><ul class="badge-steps"></ul>';
+    sec.appendChild(box);
+    box.querySelector('ul').innerHTML = [
+      { ok: !!p.progress[MIRROR_ID], text: 'Câștigi ultima cursă cu Vulpea, „Oglinda”.' },
+      { ok: perfect >= 5, text: 'Iei 3 stele la cel puțin 5 nivele: ' + Math.min(perfect, 5) + ' din 5.' }
+    ].map(function (s) { return '<li class="' + (s.ok ? 'ok' : '') + '"><i>' + (s.ok ? '✅' : '⬜') + '</i>' + s.text + '</li>'; }).join('');
+    if (hasMindBadge(p.progress) && !p.mindBadge && !preview) {
+      p.mindBadge = new Date().toISOString();
+      save();
+      showModal({ art: '<div class="modal-chest modal-emoji" aria-hidden="true">🏅</div>', title: 'Ești Erou al minții!',
+        body: '<p>Bufnița îți prinde insigna pe piept, iar Vulpea bate din palme. Ai observat, ai ghicit reguli și ai câștigat cu planuri bune. 🦊🦉</p>',
+        actions: [{ label: 'Super!' }] });
+    }
+  }
+
+  function renderDuelPanel(names) {
+    var box = $('t-duel'), list = names.map(function (n) {
+      var pr = teacherData[n].progress;
+      return { name: n, done: worldLevels(worldById(DUEL_WORLD)).filter(function (l) { return pr[l.id]; }).length, stars: duelPerfect(pr), badge: hasMindBadge(pr) };
+    }).filter(function (x) { return x.done; }).sort(function (a, b) { return b.badge - a.badge || b.done - a.done || a.name.localeCompare(b.name, 'ro'); });
+    box.innerHTML = list.length ? '' : '<p class="fair-note">Încă n-a terminat niciun copil vreo cursă.</p>';
+    list.forEach(function (x) {
+      var row = document.createElement('span');
+      row.className = 'tourney-row' + (x.badge ? ' top' : '');
+      row.textContent = (x.badge ? '🏅 ' : '') + x.name + ' · ' + x.done + ' din 10 nivele, ' + x.stars + ' cu 3 stele';
       box.appendChild(row);
     });
   }
@@ -3252,6 +3745,8 @@
   $('btn-solution').addEventListener('click', function () {
     stopRun();
     if (game.level.pack) setPack(game.level.pack.best.slice());
+    if (game.level.stones) setStones(clone(game.level.stones.best));
+    if (game.hunt) endHunt();
     game.editor.setProgram(Engine.fromCompact(game.level.solution));
     if (game.level.best) { setGuide('Cel mai bun plan: rămân ' + game.level.best + ' ⚡ (3 stele). Apasă „Pornește” ca să-l vezi.', 'good'); return; }
     setGuide('O soluție cu ' + game.level.optimal + ' blocuri (3 stele). Apasă „Pornește” ca s-o vezi.', 'good');
@@ -3287,12 +3782,14 @@
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(function () {
       if (!game || $('screen-game').hidden) return;
+      if (game.duel && !game.duel.race) { if (!game.duel.timers.length) fitDuelBoards(); return; }
       var size = cellSize();
       if (size === game.cell) return;
       game.cell = size;
       $('board').style.setProperty('--cell', size + 'px');
       var st = game.run ? game.run.st : null;
       if (st) placeHero(st.r, st.c, st.dir, true);
+      if (st && st.fox) placeFox(st.fox.r, st.fox.c, true);
       else resetHero();
     }, 150);
   });
@@ -4583,6 +5080,7 @@
     $('kids-table').classList.toggle('single-world', !multiWorld);
     renderMissions(names);
     renderTourney(names);
+    renderDuelPanel(names);
 
     var body = $('kids-body');
     body.innerHTML = '';
@@ -4713,11 +5211,11 @@
 
   $('t-export-csv').addEventListener('click', function () {
     var all = teacherData;
-    var rows = [['Copil', 'Clasa', 'Nivel atins', 'Nivele terminate', 'Stele', 'Dosare (Misiunea 4)', 'Turneu: energie rămasă (Misiunea 8)', 'Misiuni deschise', 'Ultima activitate']];
+    var rows = [['Copil', 'Clasa', 'Nivel atins', 'Nivele terminate', 'Stele', 'Dosare (Misiunea 4)', 'Turneu: energie rămasă (Misiunea 8)', 'Insigna Erou al minții (Misiunea 9)', 'Misiuni deschise', 'Ultima activitate']];
     sortedNames(all).filter(function (n) { return !Cloud.enabled || inFilter(all[n]); }).forEach(function (n) {
       var p = all[n];
       var best = highestLevel(p);
-      rows.push([n, className(p.classId), best ? levelNo(best) : 0, doneCount(p), Store.totalStars(p), casesText(p), p.progress[80] ? tourneyLeft(p.progress[80].blocks) : '',
+      rows.push([n, className(p.classId), best ? levelNo(best) : 0, doneCount(p), Store.totalStars(p), casesText(p), p.progress[80] ? tourneyLeft(p.progress[80].blocks) : '', hasMindBadge(p.progress) ? 'da' : '',
         p.worlds.map(function (id) { var w = worldById(id); return w ? w.number : id; }).join(' '), formatDate(p.lastSeen)]);
     });
     var csv = '﻿' + rows.map(function (r) { return r.map(csvCell).join(';'); }).join('\r\n');

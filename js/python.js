@@ -147,6 +147,7 @@
       var bag = used.if || used.ifElse || Object.keys(found).length > 0 || /[XHYZJ%d1-6*=]/.test((ctx.grid || []).join(''));
       if (ctx.pack) bag = true; // Misiunea 8: rucsacul pregătit înainte de start
       if (ctx.map.energy) add(out, 0, [C('Energia o socotește jocul; codul de mai jos arată doar pașii.')]);
+      if (ctx.map.fox) add(out, 0, [C('Pe Vulpe o mișcă jocul; codul de mai jos arată doar pașii tăi.')]);
       if (bag) bagDefs(out, ctx.grid, found, ctx);
       if (used.talk) actionDef(out, 'vorbeste', bag ? 'paznicul te lasă să treci (dacă ai insigna)' : 'paznicul de alături se dă la o parte');
       if (used.fix) actionDef(out, 'repara', bag ? 'cu ciocanul, podul rupt de alături devine drum' : 'podul rupt de alături devine drum');
