@@ -27,7 +27,9 @@
     { id: 6, number: 6, name: 'Inventatorul', color: '#8b5cf6', icon: '💡', available: true,
       intro: 'Acum tu ești cel care face nivelele! În fiecare atelier primești o piesă nouă în trusă. Desenezi harta, o testezi cu un program, iar la final îți duci invenția la târgul clasei.' },
     { id: 7, number: 7, name: 'Criptograful', color: '#0ea5e9', icon: '🔐', available: true,
-      intro: 'Bufnița îți trimite mesaje secrete! Un criptograf descifrează mesajul cu cheia potrivită înainte să pornească, fiindcă pe hartă e ceață și nu vezi drumul.' }
+      intro: 'Bufnița îți trimite mesaje secrete! Un criptograf descifrează mesajul cu cheia potrivită înainte să pornească, fiindcă pe hartă e ceață și nu vezi drumul.' },
+    { id: 8, number: 8, name: 'Strategul', color: '#0d9488', icon: '♟️', available: true,
+      intro: 'Nu mai e destul să ajungi la comoară: un strateg compară drumurile, alege uneltele potrivite și ajunge cu cât mai multă energie.' }
   ];
 
   var MOVE_ABS = ['up', 'down', 'left', 'right'];
@@ -37,6 +39,8 @@
   var CIPHER_KEY = { '⭐': 'up', '🍄': 'down', '🐟': 'left', '🌙': 'right' };
   // nivelul „Cheia ruptă” are altă cheie, ca simbolul lipsă să fie dedus, nu ținut minte de la nivelul dinainte
   var CIPHER_KEY_NEW = { '🍎': 'up', '🐸': 'down', '🔥': 'left', '❄️': 'right' };
+  var STRATEGY = MOVE_ABS.concat(['repeat']); // Misiunea 8
+  var TOOLS = ['key', 'lamp', 'hammer', 'map', 'boat']; // Misiunea 8: uneltele din care se face rucsacul
   var WORKSHOP_BLOCKS = MOVE_ABS.concat(['repeat', 'repeatUntil']); // Misiunea 6, atelierele 1–7
 
   var LEVELS = [
@@ -850,7 +854,147 @@
     // simbolurile și o parolă, iar colegii descifrează drumul și parola (vezi app.js, „Târgul cifrurilor”).
     { id: 70, world: 7, cipherFair: true, name: 'Târgul cifrurilor', icon: '🎪',
       hint: 'Acum tu ești Bufnița! Alege o hartă, scrie drumul, inventează-ți simbolurile și o parolă secretă pentru colegi.',
-      blocks: MOVE_ABS.concat(['repeat']), optimal: null, maxBlocks: null, maps: [] }
+      blocks: MOVE_ABS.concat(['repeat']), optimal: null, maxBlocks: null, maps: [] },
+
+    // ---------------- Misiunea 8 (Strategul), id 71–80 ----------------
+    // Harta are baterie: maps[].energy (cât are eroul la start) și maps[].charge (cât dă stația '+').
+    // best = câtă energie rămâne cu cel mai bun plan (3 stele); o verifică test/solve-energy.js.
+    // Stelele se dau doar după energie, nu după numărul de blocuri.
+    // pack = rucsacul: options (uneltele din care alege copilul), max (câte încap), best (alegerea din soluție).
+    { id: 71, world: 8, name: 'Iarbă sau nisip', icon: '🏖️', best: 5,
+      hint: 'Fiecare pas consumă din baterie ⚡, iar nisipul consumă mai mult decât iarba. Compară drumurile înainte să pornești: cu cât rămâne mai multă energie, cu atât iei mai multe stele.',
+      blocks: STRATEGY, optimal: 4, maxBlocks: null,
+      maps: [{ dir: 1, energy: 14, grid: [
+        '##########',
+        '#........#',
+        '#SssssssT#',
+        '##########'] }],
+      solution: [['up'], ['repeat', 7, [['right']]], ['down']] },
+    { id: 72, world: 8, name: 'Mlaștina', icon: '🟤', best: 2,
+      hint: 'Mlaștina e cel mai scump teren. Sub hartă vezi cât costă fiecare fel de pătrățel. Nu orice drum încape în baterie!',
+      blocks: STRATEGY, optimal: 6, maxBlocks: null,
+      maps: [{ dir: 1, energy: 12, grid: [
+        '#########',
+        '#.......#',
+        '#.#####.#',
+        '#SmmmmmT#',
+        '#.s.m.s.#',
+        '#########'] }],
+      solution: [['repeat', 2, [['up']]], ['repeat', 6, [['right']]], ['repeat', 2, [['down']]]] },
+    { id: 73, world: 8, name: 'Stația de încărcare', icon: '🔋', best: 2,
+      hint: 'Surpriză: stațiile 🔋 îți încarcă bateria, o singură dată fiecare. Un ocol poate să merite sau nu: socotește cât consumi și cât primești.',
+      blocks: STRATEGY, optimal: 6, maxBlocks: null,
+      maps: [{ dir: 1, energy: 11, charge: 6, grid: [
+        '##########',
+        '#..+..s..#',
+        '#.######.#',
+        '#Sssmmss.#',
+        '#.######.#',
+        '#.mm+m...#',
+        '########T#',
+        '##########'] }],
+      solution: [['repeat', 2, [['up']]], ['repeat', 7, [['right']]], ['repeat', 5, [['down']]]] },
+    { id: 74, world: 8, name: 'Portalul flămând', icon: '🌀', best: 2,
+      hint: 'Portalul te duce departe, dar mănâncă energie la intrare. Socotește și drumul până la el, și drumul de după el.',
+      blocks: STRATEGY, optimal: 6, maxBlocks: null,
+      maps: [{ dir: 1, energy: 12, grid: [
+        '##########',
+        '#.O#...s.#',
+        '#.##.###.#',
+        '#...Ssmms#',
+        '####.###.#',
+        '#.ss.#O.T#',
+        '##########'] }],
+      solution: [['repeat', 3, [['left']]], ['repeat', 2, [['up']]], ['repeat', 3, [['right']]]] },
+    { id: 75, world: 8, name: 'Patinoarul', icon: '⛸️', best: 3,
+      hint: 'Pe gheață plătești doar pasul cu care intri, apoi aluneci gratis până dai de altceva. Urmărește cu degetul unde te oprești. Atenție la lavă!',
+      blocks: STRATEGY, optimal: 5, maxBlocks: null,
+      maps: [{ dir: 1, energy: 10, grid: [
+        '##########',
+        '#S..s.s..#',
+        '#.IIPII#.#',
+        '#.IIIIP#s#',
+        '#.PIIII#.#',
+        '#.IIIII#s#',
+        '#.L##I##.#',
+        '#s.mm...T#',
+        '##########'] }],
+      solution: [['repeat', 2, [['right'], ['down']]], ['repeat', 3, [['right']]]] },
+    { id: 76, world: 8, name: 'Primul rucsac', icon: '🎒', best: 4,
+      hint: 'De acum alegi și ce iei cu tine! În rucsac încape o singură unealtă. Cheia deschide uși 🚪, barca trece apa, iar ciocanul repară poduri rupte, cu blocul „Repară”.',
+      blocks: STRATEGY.concat(['fix']), optimal: 6, maxBlocks: null,
+      pack: { options: ['key', 'boat', 'hammer'], max: 1, best: ['boat'] },
+      maps: [{ dir: 1, energy: 16, grid: [
+        '##########',
+        '#..ss.ss.#',
+        '#.######.#',
+        '#S..X.mm.#',
+        '#.######.#',
+        '#.AAAs...#',
+        '#.######.#',
+        '#..R.ssmT#',
+        '##########'] }],
+      solution: [['repeat', 2, [['down']]], ['repeat', 7, [['right']]], ['repeat', 2, [['down']]]] },
+    { id: 77, world: 8, name: 'Două unelte', icon: '🧰', best: 6,
+      hint: 'Rucsacul are două locuri, iar uneltele sunt cinci. Lanterna 🔦 luminează pivnițele întunecate, harta 🗺️ găsește cărarea prin tufișuri. Caută unelte care se ajută una pe alta.',
+      blocks: STRATEGY.concat(['fix']), optimal: 10, maxBlocks: null,
+      pack: { options: TOOLS, max: 2, best: ['hammer', 'boat'] },
+      maps: [{ dir: 1, energy: 19, grid: [
+        '##########',
+        '#S.Xd...##',
+        '#.####s###',
+        '#.%.mm.m.#',
+        '#.####.#.#',
+        '#..A.R...#',
+        '#.#####.##',
+        '#.ssmmm.T#',
+        '##########'] }],
+      solution: [['repeat', 4, [['down']]], ['repeat', 3, [['right']]], ['fix'], ['repeat', 3, [['right']]], ['repeat', 2, [['down']]], ['right']] },
+    { id: 78, world: 8, name: 'Monedele strategului', icon: '🪙', best: 8,
+      hint: 'Comoara se deschide doar cu toate monedele 🪙. Contează ordinea în care le aduni și uneltele pe care le iei. Încearcă mai multe planuri și compară energia rămasă.',
+      blocks: STRATEGY.concat(['fix']), optimal: 13, maxBlocks: null,
+      pack: { options: TOOLS, max: 2, best: ['hammer', 'map'] },
+      maps: [{ dir: 1, energy: 27, grid: [
+        '#########',
+        '#S%.mMRM#',
+        '#s#m#X#s#',
+        '#...A..s#',
+        '#s###s#d#',
+        '#.m.s..T#',
+        '#########'] }],
+      solution: [['repeat', 4, [['right']]], ['fix'], ['repeat', 2, [['right']]], ['repeat', 2, [['down']]], ['repeat', 2, [['left']]], ['repeat', 2, [['down']]], ['repeat', 2, [['right']]]] },
+    { id: 79, world: 8, name: 'Planul de rezervă', icon: '❓', best: 4,
+      hint: 'Sub „?” poate fi o cheie 🔑 sau o lanternă 🔦, altceva la fiecare pornire. Un strateg are un plan pentru fiecare situație. Stelele se dau după cazul în care îți rămâne cea mai puțină energie.',
+      blocks: STRATEGY.concat(['ifElse']), conds: ['has:key', 'has:lamp', 'has:boat'], optimal: 17, maxBlocks: null,
+      pack: { options: ['key', 'lamp', 'map', 'boat'], max: 1, best: ['boat'] },
+      maps: [{ dir: 1, energy: 18, variants: ['k', 'l'], grid: [
+        '###########',
+        '#..ss.#...#',
+        '#.###.X.#.#',
+        '#SA.?..##.#',
+        '#.###.d.#.#',
+        '#..%..#.mT#',
+        '###########'] }],
+      solution: [['repeat', 4, [['right']]], ['ifElse', 'has:key',
+        [['up'], ['repeat', 2, [['right']]], ['up'], ['repeat', 2, [['right']]], ['repeat', 4, [['down']]]],
+        [['right'], ['down'], ['right'], ['down'], ['repeat', 2, [['right']]]]]] },
+    // Turneul: aceeași hartă pentru toate clasele. Copiii văd doar recordul clasei, fără nume.
+    // Dacă schimbi harta, schimbă și pragul din supabase/schema.sql (tournament_record); testul îl verifică.
+    { id: 80, world: 8, tournament: true, name: 'Turneul strategilor', icon: '🏆', best: 14,
+      hint: 'Toată clasa joacă aceeași hartă. Cine ajunge la comoară cu cea mai multă energie? Poți încerca de câte ori vrei: rămâne cel mai bun plan al tău.',
+      blocks: STRATEGY.concat(['fix']), optimal: 12, maxBlocks: null,
+      pack: { options: TOOLS, max: 2, best: ['lamp', 'boat'] },
+      maps: [{ dir: 1, energy: 34, charge: 5, grid: [
+        '###########',
+        '#S..ssXM#.#',
+        '#m#I#s#s###',
+        '#.ssss#.sO#',
+        '#s#.#s#d#m#',
+        '#smMA..+.O#',
+        '#.#.#R#s#%#',
+        '#.#.A.Ls.T#',
+        '###########'] }],
+      solution: [['repeat', 2, [['right']]], ['repeat', 3, [['down']]], ['repeat', 4, [['right']]], ['repeat', 4, [['up']]], ['repeat', 6, [['down']]], ['repeat', 2, [['right']]]] }
   ];
 
   // Dosarele detectivului (Misiunea 4): provocări care recapitulează misiunile de dinainte.

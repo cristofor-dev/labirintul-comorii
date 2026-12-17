@@ -39,6 +39,10 @@
   // Criptograful (Misiunea 7): '*' literă (care literă e: map.letters, în ordinea citirii; intră în
   // „rucsacul cu litere” st.letters, în ordinea în care calci), '=' poarta cu cuvânt (cuvântul: map.words,
   // în ordinea citirii). Poarta se deschide doar dacă literele adunate sunt exact cuvântul, apoi le ia.
+  // Strategul (Misiunea 8): harta cu map.energy are baterie. Fiecare pas costă (vezi stepCost): iarba 1,
+  //   's' nisip 2, 'm' mlaștină 3, portalul 3; pe gheață și pe săgețile magice aluneci gratis.
+  //   '+' stație de încărcare (map.charge, o singură dată). Fără destulă energie, eroul se oprește.
+  //   map.pack = uneltele alese de copil înainte de start; cu barca 🛶 apa 'A' se trece ca iarba.
   var ALPHABET = 'AĂÂBCDEFGHIÎJKLMNOPQRSȘTȚUVWXYZ';
   var BLOCKED = { '#': 1, P: 1, G: 1, Y: 1 };
   var HAZARDS = { L: 'lava', A: 'water', F: 'mimic', R: 'broken' };
@@ -52,13 +56,16 @@
     red: { icon: '🔴', py: 'cheie rosie', ro: 'cheia roșie' }, blue: { icon: '🔵', py: 'cheie albastra', ro: 'cheia albastră' },
     lens: { icon: '🔍', py: 'lupa', ro: 'lupa' }, acorn: { icon: '🌰', py: 'ghinda', ro: 'ghinda' },
     map: { icon: '🗺️', py: 'harta', ro: 'harta' }, note: { icon: '📜', py: 'bilet', ro: 'biletul' },
+    boat: { icon: '🛶', py: 'barca', ro: 'barca' },
     feather: { icon: '🪶', py: 'pana', ro: 'pana' }, yarn: { icon: '🧶', py: 'ghem', ro: 'ghemul' }
   };
   var REQ = { X: 'has:key', H: 'and:key+lamp', '1': 'has:red', '2': 'has:blue', '3': 'has:note3', d: 'has:lamp',
     '%': 'has:map', Z: 'has:lens', '4': 'has:feather', '5': 'has:yarn', '6': 'has:acorn' };
   var OPENS = { X: 1, H: 1, '1': 1, '2': 1, '3': 1, '%': 1 }; // uși care rămân deschise după ce treci
   var MEETS = { Z: 1, J: 1, '4': 1, '5': 1, '6': 1 }; // personaje la care calci (ca martorii 'N')
-  var KEEP = { Y: 1, X: 1, H: 1, '1': 1, '2': 1, '3': 1, d: 1, '%': 1, Z: 1, J: 1, '4': 1, '5': 1, '6': 1, '#': 1, T: 1, P: 1, L: 1, A: 1, B: 1, D: 1, E: 1, Q: 1, K: 1, U: 1, M: 1, O: 1, I: 1, C: 1, F: 1, N: 1, W: 1, G: 1, R: 1, '>': 1, '<': 1, '^': 1, v: 1, '*': 1, '=': 1 };
+  var KEEP = { Y: 1, X: 1, H: 1, '1': 1, '2': 1, '3': 1, d: 1, '%': 1, Z: 1, J: 1, '4': 1, '5': 1, '6': 1, '#': 1, T: 1, P: 1, L: 1, A: 1, B: 1, D: 1, E: 1, Q: 1, K: 1, U: 1, M: 1, O: 1, I: 1, C: 1, F: 1, N: 1, W: 1, G: 1, R: 1, '>': 1, '<': 1, '^': 1, v: 1, '*': 1, '=': 1, s: 1, m: 1, '+': 1 };
+  var COSTS = { s: 2, m: 3, O: 3 }; // restul pătrățelelor costă 1
+  var CHARGE = 5; // cât încarcă o stație, dacă harta nu spune altceva
   var INK = { D: 1, E: 2 }; // culoarea cerută de fiecare linie a modelului
 
   // Harta unei variante: fiecare '?' primește, în ordinea citirii, câte un caracter din „variant”.
@@ -97,6 +104,7 @@
     if (ink && start) { cells[start.r][start.c] = 'D'; ink++; }
     return { cells: cells, rows: cells.length, cols: cells[0].length, start: start, treasure: treasure,
       drawing: ink, coins: coins, portals: portals, hidden: hidden,
+      energy: (def && def.energy) || 0, charge: (def && def.charge) || CHARGE, pack: (def && def.pack) || [],
       letterAt: letterAt, wordAt: wordAt, fog: !!(def && def.fog), clear: (def && def.clear) || [] };
   }
 
@@ -123,7 +131,8 @@
 
   function newState(map, dir) {
     var st = { map: map, r: map.start.r, c: map.start.c, dir: dir || 0, won: false, failed: null, steps: 0,
-      keys: 0, used: {}, crumbled: {}, coinsLeft: map.coins || 0, color: 1, bag: [], letters: [] };
+      keys: 0, used: {}, crumbled: {}, coinsLeft: map.coins || 0, color: 1, bag: (map.pack || []).slice(), letters: [] };
+    if (map.energy) st.energy = map.energy;
     if (map.drawing) { st.drawn = {}; st.drawn[st.r + ',' + st.c] = 1; st.drawnCount = 1; }
     return st;
   }
@@ -154,6 +163,12 @@
     return p.op === 'not' ? !all : all;
   }
 
+  // cât costă să intri pe un pătrățel; alunecările (forced) sunt gratis, portalul nu
+  function stepCost(ch, forced) {
+    if (forced && ch !== 'O') return 0;
+    return COSTS[ch] || 1;
+  }
+
   function tick(st) {
     st.steps++;
     if (st.steps > STEP_LIMIT) {
@@ -180,12 +195,24 @@
         return;
       }
       var ev = { id: node.id, kind: forced ? 'slide' : 'move', r: nr, c: nc };
+      if (st.energy !== undefined) {
+        var cost = stepCost(ch, forced);
+        if (cost > st.energy) { // nu mai are putere pentru pasul ăsta
+          st.failed = 'energy';
+          yield { id: node.id, kind: 'tired', r: nr, c: nc, cost: cost };
+          return;
+        }
+        st.energy -= cost;
+        ev.cost = cost;
+        if (ch === '+') { st.energy += st.map.charge; st.used[k] = 1; ev.charge = st.map.charge; }
+      }
       if (ch === 'U') { st.keys--; st.used[k] = 1; ev.gate = true; } // cheia descuie poarta
       if (ch === '=') { st.used[k] = 1; ev.wordGate = st.letters.join(''); st.letters = []; } // cuvântul deschide poarta
       if (st.map.cells[fr][fc] === 'C') { st.crumbled[fr + ',' + fc] = 1; ev.crumble = { r: fr, c: fc }; }
       st.r = nr;
       st.c = nc;
       var hazard = ch === 'hole' ? 'hole' : HAZARDS[ch];
+      if (ch === 'A' && countItem(st, 'boat')) { hazard = null; ev.boat = true; } // cu barca treci apa
       if (hazard) {
         st.failed = 'hazard';
         st.hazard = hazard;
@@ -419,7 +446,7 @@
     var gen = runList(program, st);
     while (!gen.next().done) { /* consumă pașii */ }
     if (map.dictation && !st.failed) judge(st);
-    return { won: st.won, extra: !!st.extra, vague: st.vague || null, coinsLeft: st.coinsLeft,
+    return { won: st.won, extra: !!st.extra, energy: st.energy, vague: st.vague || null, coinsLeft: st.coinsLeft,
       missing: st.missing ? st.missing.length : 0, extraCells: st.extraCells ? st.extraCells.length : 0, failed: st.failed || (st.won ? null : 'ended'), hazard: st.hazard || null, bumped: st.bumped || null, noTarget: st.noTarget || null, noTool: st.noTool || null, bag: st.bag.slice(), letters: st.letters.slice(), r: st.r, c: st.c, steps: st.steps };
   }
 
@@ -432,7 +459,7 @@
   }
 
   var api = {
-    ALPHABET: ALPHABET, caesar: caesar, DR: DR, DC: DC, CONTAINERS: CONTAINERS, VAGUE: VAGUE, STEP_LIMIT: STEP_LIMIT, judge: judge,
+    COSTS: COSTS, stepCost: stepCost, ALPHABET: ALPHABET, caesar: caesar, DR: DR, DC: DC, CONTAINERS: CONTAINERS, VAGUE: VAGUE, STEP_LIMIT: STEP_LIMIT, judge: judge,
     ITEMS: ITEMS, ITEM_INFO: ITEM_INFO, REQ: REQ, parseCond: parseCond, testCond: testCond, countItem: countItem, parseGrid: parseGrid, fillGrid: fillGrid, isOpen: isOpen, cellAt: cellAt, INK: INK, hazardAt: hazardAt, newState: newState, run: runList,
     countBlocks: countBlocks, usedTypes: usedTypes, makeNode: makeNode,
     fromCompact: fromCompact, runToEnd: runToEnd

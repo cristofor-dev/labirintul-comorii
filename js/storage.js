@@ -140,7 +140,7 @@
   function mergeProfile(dst, src) {
     Object.keys(src.progress || {}).forEach(function (lvl) {
       var a = dst.progress[lvl], b = src.progress[lvl];
-      if (!a || (b.stars || 0) > (a.stars || 0)) dst.progress[lvl] = b;
+      if (!a || (b.stars || 0) > (a.stars || 0) || (b.stars === a.stars && b.blocks < a.blocks)) dst.progress[lvl] = b;
     });
     (src.worlds || []).forEach(function (w) { setWorld(dst, w, true); });
     if (!dst.avatar && src.avatar && (src.avatar.type !== 'upload' || src.avatar.data)) dst.avatar = src.avatar;

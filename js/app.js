@@ -502,6 +502,7 @@
     if (w.id === INVENTOR_WORLD) renderInventor(sec);
     if (w.id === BUG_WORLD) renderBugFair(sec);
     if (w.id === CIPHER_WORLD) renderCipherFair(sec);
+    if (w.id === STRATEGY_WORLD) renderTournament(sec);
   }
 
   $('map-change-avatar').addEventListener('click', showAvatar);
@@ -634,7 +635,7 @@
     if (level.buggy) saved = Engine.fromCompact(level.buggy);
     // desenul dictat cu runda 1: întâi o singură instrucțiune vagă (până când nivelul e terminat o dată)
     var round = level.round1 && !profile.progress[level.id] && !(profile.round1Done || {})[level.id] && !preview ? 1 : 2;
-    game = { level: level, mapIndex: 0, map: null, editor: null, run: null, round: round, solved: {}, lastVariant: null, forceVariant: null };
+    game = { level: level, mapIndex: 0, map: null, editor: null, run: null, round: round, solved: {}, lastVariant: null, forceVariant: null, pack: savedPack(level) };
     mapWorld = level.world; // „← Hartă” din joc te duce înapoi la misiunea nivelului
     var world = worldById(level.world);
     // invențiile (Misiunea 6): numele le-a scris un copil, așa că merg doar prin textContent
@@ -722,7 +723,7 @@
   function pythonContext() {
     if (!game || !game.map) return null;
     var m = game.level.maps[game.mapIndex];
-    return { map: game.map, grid: m.grid, variants: m.variants, dir: game.dir, blocks: game.level.blocks };
+    return { map: game.map, grid: m.grid, variants: m.variants, dir: game.dir, blocks: game.level.blocks, pack: game.level.pack ? game.pack : null };
   }
 
   function renderPython(prog) {
@@ -853,7 +854,8 @@
 
   // aceeași hartă, cu altceva sub căsuțele „?” (fără variante, harta e cea din levels.js)
   function useVariant(v) {
-    game.map = Engine.parseGrid(game.level.maps[game.mapIndex].grid, v, game.level.maps[game.mapIndex]);
+    var m = mapDef();
+    game.map = Engine.parseGrid(m.grid, v, m);
     game.map.dictation = !!game.level.dictation;
   }
 
@@ -874,7 +876,7 @@
 
   // o variantă pe care programul ar ajunge la comoară (deci a picat doar din cauza a ce era sub „?”)
   function luckyVariant(prog) {
-    var m = game.level.maps[game.mapIndex];
+    var m = mapDef();
     if (!m.variants || game.map.dictation || game.map.drawing) return null;
     return m.variants.filter(function (v) {
       return Engine.runToEnd(prog, Engine.parseGrid(m.grid, v, m), m.dir).won;
@@ -883,7 +885,7 @@
 
   // prima variantă pe care programul n-ar ajunge la comoară; așa nu se câștigă din noroc
   function unluckyVariant(prog) {
-    var m = game.level.maps[game.mapIndex];
+    var m = mapDef();
     return (m.variants || []).filter(function (v) {
       return !Engine.runToEnd(prog, Engine.parseGrid(m.grid, v, m), m.dir).won;
     })[0] || null;
@@ -902,7 +904,7 @@
     N: ' npc', W: ' npc', G: ' npc guard', R: ' broken',
     Y: ' npc guard', Z: ' npc', J: ' npc', '4': ' npc', '5': ' npc', '6': ' npc',
     X: ' door', H: ' door archive', '1': ' door red', '2': ' door blue', '3': ' door notes', d: ' dark', '%': ' bushes',
-    '>': ' push', '<': ' push', '^': ' push', v: ' push', '*': ' letter', '=': ' wordgate' };
+    '>': ' push', '<': ' push', '^': ' push', v: ' push', '*': ' letter', '=': ' wordgate', s: ' sand', m: ' mud', '+': ' charger' };
   // ce se vede pe pătrățelele cu surprize
   var TILE_HTML = {
     K: '<span class="tile">🔑</span>', M: '<span class="tile">🪙</span>', O: '<span class="tile">🌀</span>',
@@ -911,7 +913,8 @@
     '>': '<span class="tile arrow" style="--rot:0deg">➜</span>', v: '<span class="tile arrow" style="--rot:90deg">➜</span>',
     '<': '<span class="tile arrow" style="--rot:180deg">➜</span>', '^': '<span class="tile arrow" style="--rot:-90deg">➜</span>',
     X: '<span class="tile">🚪</span>', H: '<span class="tile">🗄️</span>', '1': '<span class="tile">🚪</span>',
-    '2': '<span class="tile">🚪</span>', '3': '<span class="tile">🏡</span>', '%': '<span class="tile">🌿</span>'
+    '2': '<span class="tile">🚪</span>', '3': '<span class="tile">🏡</span>', '%': '<span class="tile">🌿</span>',
+    '+': '<span class="tile">🔋</span>'
   };
   // obiectele pe care detectivul le pune în rucsac (Misiunea 4)
   Object.keys(Engine.ITEMS).forEach(function (ch) {
@@ -929,6 +932,7 @@
     drawNpcs();
     renderEnvelope();
     renderCipher();
+    renderPacker();
     resetHero();
   }
 
@@ -995,6 +999,7 @@
     board.style.setProperty('--cell', size + 'px');
     board.style.gridTemplateColumns = 'repeat(' + map.cols + ', var(--cell))';
     board.classList.toggle('drawing', !!map.drawing);
+    board.classList.toggle('terrain', !!map.energy);
     colors = colors || [];
     board.style.setProperty('--ink1', colors[0] || 'var(--world)');
     board.style.setProperty('--ink2', colors[1] || '#3b82f6');
@@ -1047,11 +1052,12 @@
     qsa('#board .doodle, #board .robot-say').forEach(function (d) { d.remove(); });
     $('envelope').classList.remove('opened');
     var hero = $('hero');
-    if (hero) hero.classList.remove('bump', 'happy', 'fall', 'fall-lava', 'fall-water', 'fall-hole', 'fall-mimic', 'fall-broken', 'pen2');
+    if (hero) hero.classList.remove('tired', 'bump', 'happy', 'fall', 'fall-lava', 'fall-water', 'fall-hole', 'fall-mimic', 'fall-broken', 'pen2');
     placeHero(game.map.start.r, game.map.start.c, game.dir, true);
     markTrail(game.map.start.r, game.map.start.c);
     fogBoard();
-    renderBackpack([]); // rucsacul se golește la fiecare rulare
+    renderBackpack(game.map.pack); // rucsacul se golește la fiecare rulare (la Misiunea 8 rămân uneltele alese)
+    renderBattery(game.map.energy);
   }
 
   // ---------- Rucsacul detectivului (Misiunea 4) ----------
@@ -1101,6 +1107,7 @@
     game.editor.setEnabled(!on);
     $('btn-clear').disabled = on;
     document.querySelector('.game').classList.toggle('running', on);
+    qsa('#packer button').forEach(function (b) { b.disabled = on; });
   }
 
   function startRun() {
@@ -1145,6 +1152,7 @@
     if (res.done) { finishRun(); return; }
     var ev = res.value;
     var st = run.st;
+    if (ev.cost) renderBattery(st.energy, ev.charge ? 'up' : ev.kind === 'tired' ? 'empty' : '');
     run.lastId = ev.id;
     game.editor.highlight(ev.id);
     highlightPython(ev.id);
@@ -1164,6 +1172,7 @@
     } else if (ev.kind === 'noTool') {
       playBump();
       shakeBackpack();
+      shakeEl($('packer'));
       var who = cellEl(ev.r, ev.c);
       if (who) { who.classList.remove('shake'); void who.offsetWidth; who.classList.add('shake'); }
     } else if (ev.kind === 'turn') {
@@ -1177,6 +1186,7 @@
       bumpHero(ev);
       revealAround(ev.r, ev.c); // în ceață afli că acolo e zid
       if (Engine.REQ[st.bumped] || st.bumped === '=') shakeBackpack();
+      if (Engine.REQ[st.bumped]) shakeEl($('packer'));
     } else if (ev.kind === 'fall') {
       placeHero(st.r, st.c, st.dir);
       tileEffects(ev);
@@ -1184,6 +1194,9 @@
     } else if (ev.kind === 'stray') {
       placeHero(st.r, st.c, st.dir);
       strayHero(st.r, st.c);
+    } else if (ev.kind === 'tired') {
+      playBump();
+      $('hero').classList.add('tired');
     } else if (ev.kind === 'vague') {
       vagueRobot(ev.what);
     }
@@ -1277,6 +1290,11 @@
       game.tilesDirty = true;
       var old = cellEl(ev.crumble.r, ev.crumble.c);
       if (old) old.classList.add('crumbled');
+    }
+    if (ev.charge) {
+      game.tilesDirty = true;
+      if (el) el.classList.add('taken');
+      playDing(1200);
     }
     if (ev.paint) $('hero').classList.add('pen2');
     if (ev.locked) {
@@ -1566,6 +1584,7 @@
     var w = game && game.level ? game.level.world : null;
     if (w === 5) return { call: 'vânătorule', noun: 'Un vânător de bug-uri', icon: '🐞', like: 'un adevărat vânător de bug-uri' };
     if (w === 7) return { call: 'criptografule', noun: 'Un criptograf', icon: '🔐', like: 'un adevărat criptograf' };
+    if (w === STRATEGY_WORLD) return { call: 'strategule', noun: 'Un strateg', icon: '♟️', like: 'un adevărat strateg' };
     return { call: 'detective', noun: 'Un detectiv', icon: '🔍', like: 'un adevărat detectiv' };
   }
 
@@ -1629,7 +1648,10 @@
       vagueResult(st.vague);
       return;
     }
-    if (st.failed === 'noTarget') {
+    if (st.failed === 'energy') {
+      why = 'Bateria lui ' + heroName(profile) + ' s-a golit înainte de comoară.';
+      setGuide(why + ' Compară încă o dată drumurile.', 'bad');
+    } else if (st.failed === 'noTarget') {
       why = st.noTarget === 'talk' ? 'Nu e nimeni aici cu care să vorbești.' : 'Nu e nimic de reparat aici.';
       setGuide(why + ' Privește ce e lângă erou.', 'bad');
     } else if (st.failed === 'noTool') {
@@ -1661,6 +1683,9 @@
     } else if (st.failed === 'hazard' && st.hazard === 'hole') {
       why = heroName(profile) + ' a călcat pe un pod prăbușit.';
       setGuide('Trosc! Podul se prăbușise deja. Pe un pod șubred poți trece o singură dată.', 'bad');
+    } else if (st.failed === 'hazard' && st.hazard === 'water' && game.level.pack) {
+      why = heroName(profile) + ' a căzut în apă: nu avea barca în rucsac.';
+      setGuide('Pleosc! Fără barcă 🛶 nu poți trece apa.', 'bad');
     } else if (st.failed === 'hazard') {
       var where = st.hazard === 'lava' ? 'în lavă' : 'în apă';
       why = heroName(profile) + ' a călcat ' + where + '.';
@@ -1695,7 +1720,7 @@
     if (run.luck) setGuide('Sub căsuțele „?” a fost altceva de data asta, iar programul nu a mers. ' + why, 'bad');
     setTimeout(function () {
       if (!game || game.run || game.level !== level) return;
-      if (run.luck) showLuck(why, bugId); else showBug(why, bugId);
+      if (run.luck) showLuck(why, bugId); else if (st.failed === 'energy') showTired(why); else showBug(why, bugId);
     }, st.failed === 'hazard' ? 1100 : 500);
   }
 
@@ -1733,6 +1758,19 @@
     });
   }
 
+  // Misiunea 8: programul e corect, dar planul e prea scump; nu e un bug, deci nu pornim girofarul
+  function showTired(why) {
+    var p = document.createElement('p');
+    p.textContent = why;
+    showModal({
+      art: '<div class="modal-chest modal-emoji" aria-hidden="true">🪫</div>',
+      title: 'Bateria s-a golit!',
+      body: p.outerHTML + '<p class="bug-hint">Nu e un bug: planul consumă prea multă energie. Uită-te cât costă fiecare pătrățel' +
+        (game.level.pack ? ' și ce ai pus în rucsac' : '') + '.</p>',
+      actions: [{ label: 'Schimb planul ♟️', cls: 'btn-primary' }]
+    });
+  }
+
   function showBug(why, bugId) {
     playSiren();
     var p = document.createElement('p');
@@ -1742,7 +1780,7 @@
       art: '<div class="beacon" aria-hidden="true"><div class="beacon-beam"></div>' +
         '<div class="beacon-dome"></div><div class="beacon-base"></div></div>',
       title: 'BUG DETECTAT!',
-      body: p.outerHTML + '<p class="bug-hint">Caută greșeala în program și repar-o!</p>',
+      body: p.outerHTML + '<p class="bug-hint">' + (game.level.pack ? 'Uită-te în program și la ce ai pus în rucsac!' : 'Caută greșeala în program și repar-o!') + '</p>',
       actions: [{ label: 'Caut greșeala 🔍', cls: 'btn-danger', onClick: function () {
         if (!bugId || !game) return;
         game.bugId = bugId;
@@ -1761,9 +1799,16 @@
     var hunted = !!(level.buggy || level.beetle);
     if (hunted) stars = game.lantern ? 2 : 3;
     // programul mai avea pași după final (repetări sau blocuri în plus): nu e perfect
-    var extra = !hunted && !!(st && st.extra);
+    // Misiunea 8: stelele vin doar din energia rămasă, iar în „blocks” salvăm energia consumată (mai puțin = mai bine)
+    var start = game.map.energy, left = start ? energyLeft(prog) : 0;
+    if (start) {
+      stars = left >= level.best ? 3 : left >= level.best - 2 ? 2 : 1;
+      blocks = start - left;
+    }
+    var extra = !hunted && !start && !!(st && st.extra);
     if (extra) stars = Math.min(stars, 2);
     var wasDone = !!profile.progress[level.id];
+    var before = wasDone ? start - profile.progress[level.id].blocks : null;
     Store.recordWin(profile, level.id, stars, blocks, clone(prog));
     save();
     syncProfile();
@@ -1785,6 +1830,8 @@
       body += game.lantern
         ? '<p>Ai prins gândacul cu ajutorul Lanternei 🔦. Data viitoare încearcă să-l găsești din prima, doar urmărind programul cu degetul!</p>'
         : '<p>Vânătoare perfectă: ai prins gândacul din prima! 🐞</p>';
+    } else if (start) {
+      body += energyResult(level, left, before, stars);
     } else if (extra) {
       body += '<p>Ai ajuns, dar programul mai avea pași de făcut după aceea (repetări sau blocuri în plus). ' +
         'Poți lua 3 stele cu un program care se oprește exact la final. Încerci?</p>';
@@ -2471,6 +2518,164 @@
     }
   }
 
+  // ================= Misiunea 8 · Strategul =================
+  // Bateria: maps[].energy; rucsacul: level.pack, alegerea copilului în game.pack (salvată în profile.packs).
+  var STRATEGY_WORLD = 8, TOURNEY_ID = 80;
+  var TERRAIN = [ // legenda de sub hartă: [caracterul de pe hartă, icon, nume]
+    ['.', '🌱', 'iarbă'], ['s', '🏖️', 'nisip'], ['m', '🟤', 'mlaștină'], ['I', '🧊', 'gheață (apoi aluneci gratis)'],
+    ['O', '🌀', 'portal']
+  ];
+  function tourneyLevel() { return LEVELS.filter(function (l) { return l.id === TOURNEY_ID; })[0]; }
+  function tourneyLeft(used) { return tourneyLevel().maps[0].energy - used; }
+
+  // harta curentă, împreună cu uneltele din rucsac
+  function mapDef() {
+    var m = game.level.maps[game.mapIndex];
+    return game.level.pack ? Object.assign({}, m, { pack: game.pack }) : m;
+  }
+
+  function savedPack(level) {
+    if (!level.pack) return [];
+    var list = (profile.packs || {})[level.id];
+    return (Array.isArray(list) ? list : []).filter(function (x, i, a) {
+      return level.pack.options.indexOf(x) >= 0 && a.indexOf(x) === i;
+    }).slice(0, level.pack.max);
+  }
+
+  function setPack(list) {
+    game.pack = list;
+    if (!profile.packs) profile.packs = {};
+    profile.packs[game.level.id] = list.slice();
+    save();
+    useVariant(game.lastVariant || (mapDef().variants || [])[0]);
+    renderPacker();
+    resetHero();
+    renderPython(game.editor.getProgram());
+  }
+
+  function shakeEl(el) {
+    el.classList.remove('shake');
+    void el.offsetWidth;
+    el.classList.add('shake');
+  }
+
+  function renderPacker() {
+    var box = $('packer'), pack = game.level.pack;
+    box.hidden = !pack;
+    if (!pack) return;
+    box.innerHTML = '<div class="pk-head"><b>🎒 Ce iei cu tine?</b><small>' + game.pack.length + ' din ' + pack.max + '</small></div><div class="pk-tools"></div>';
+    pack.options.forEach(function (it) {
+      var info = Engine.ITEM_INFO[it], on = game.pack.indexOf(it) >= 0;
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'pk-tool' + (on ? ' on' : '');
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      b.innerHTML = '<span aria-hidden="true">' + info.icon + '</span>' + info.ro;
+      b.addEventListener('click', function () {
+        if (game.run) return;
+        if (on) setPack(game.pack.filter(function (x) { return x !== it; }));
+        else if (game.pack.length < pack.max) setPack(game.pack.concat([it]));
+        else if (pack.max === 1) setPack([it]); // un singur loc: unealta nouă o înlocuiește pe cea veche
+        else { shakeEl(box); setGuide('Rucsacul e plin. Scoate întâi o unealtă, apoi pune alta.', 'warn'); }
+      });
+      box.querySelector('.pk-tools').appendChild(b);
+    });
+  }
+
+  // bateria și cât costă fiecare teren de pe harta asta; mood: 'up' (încărcare), 'empty' (nu mai ajunge)
+  function renderBattery(left, mood) {
+    var box = $('battery'), start = game.map.energy;
+    box.hidden = !start;
+    if (!start) return;
+    var all = game.map.cells.map(function (r) { return r.join(''); }).join('');
+    var pct = Math.min(100, Math.round(left / start * 100));
+    var html = '<div class="bt-top' + (mood ? ' ' + mood : '') + '"><b>⚡ ' + left + '</b><span class="bt-bar"><span class="' +
+      (pct <= 25 ? 'low' : pct <= 50 ? 'mid' : '') + '" style="width:' + pct + '%"></span></span><small>la start: ' + start + '</small></div><div class="bt-costs">';
+    TERRAIN.forEach(function (t) {
+      if (all.indexOf(t[0]) >= 0) html += '<span>' + t[1] + ' ' + t[2] + ' <b>' + Engine.stepCost(t[0]) + '</b></span>';
+    });
+    if (all.indexOf('+') >= 0) html += '<span class="plus">🔋 stație <b>+' + game.map.charge + '</b></span>';
+    if (/[^#.STsmIO+L]/.test(all)) html += '<span>restul <b>1</b></span>';
+    var done = profile.progress[game.level.id];
+    if (done) html += '<span class="best">cel mai bun plan al tău: rămân <b>' + (start - done.blocks) + '</b></span>';
+    box.innerHTML = html + '</div>';
+  }
+
+  // câtă energie rămâne; cu „?” pe hartă contează cazul cel mai scump
+  function energyLeft(prog) {
+    var m = mapDef();
+    return Math.min.apply(null, (m.variants || [undefined]).map(function (v) {
+      return Engine.runToEnd(prog, Engine.parseGrid(m.grid, v, m), m.dir).energy;
+    }));
+  }
+
+  function energyResult(level, left, before, stars) {
+    var html = '<p>' + (level.maps[0].variants ? 'Orice ar fi sub „?”, îți rămân cel puțin ' : 'Ți-au rămas ') + '<b>' + left + ' ⚡</b>.';
+    if (before !== null && left > before) html += ' Planul de dinainte lăsa ' + before + ': ai găsit unul mai bun! ♟️';
+    else if (before !== null && left < before) html += ' Cel mai bun plan al tău rămâne cel cu ' + before + ' ⚡.';
+    html += '</p>';
+    if (stars === 3) return html + '<p>Plan perfect: mai multă energie de atât nu poate rămâne!</p>';
+    return html + '<p>Există un plan care consumă și mai puțin. Îl cauți?</p>';
+  }
+
+  // sub nivelele misiunii: insigna și recordul clasei (fără nume)
+  function renderTournament(sec) {
+    var p = profile, box = document.createElement('div');
+    box.className = 'badge-box';
+    box.innerHTML = '<h3>🏅 Insigna Strateg</h3><ul class="badge-steps"></ul>';
+    sec.appendChild(box);
+    var perfect = worldLevels(worldById(STRATEGY_WORLD)).filter(function (l) { return (p.progress[l.id] || {}).stars === 3; }).length;
+    var steps = [
+      { ok: !!p.progress[TOURNEY_ID], text: 'Ajungi la comoară în Turneul strategilor.' },
+      { ok: perfect >= 5, text: 'Găsești planul perfect (3 stele) la cel puțin 5 nivele: ' + Math.min(perfect, 5) + ' din 5.' }
+    ];
+    box.querySelector('ul').innerHTML = steps.map(function (s) {
+      return '<li class="' + (s.ok ? 'ok' : '') + '"><i>' + (s.ok ? '✅' : '⬜') + '</i>' + s.text + '</li>';
+    }).join('');
+    if (steps.every(function (s) { return s.ok; }) && !p.strategyBadge && !preview) {
+      p.strategyBadge = new Date().toISOString();
+      save();
+      showModal({ art: '<div class="modal-chest modal-emoji" aria-hidden="true">🏅</div>', title: 'Insigna Strateg e a ta!',
+        body: '<p>Ai comparat drumuri, ai ales uneltele și ai găsit planuri perfecte. Ești un adevărat strateg! ♟️</p>',
+        actions: [{ label: 'Super!' }] });
+    }
+    var fair = document.createElement('div');
+    fair.className = 'fair';
+    fair.innerHTML = '<h3>🏆 Turneul strategilor</h3><p class="fair-status"></p><p class="fair-note"></p>';
+    sec.appendChild(fair);
+    var mine = p.progress[TOURNEY_ID], note = fair.querySelector('.fair-note'), status = fair.querySelector('.fair-status');
+    status.textContent = mine ? 'Cel mai bun plan al tău: rămân ' + tourneyLeft(mine.blocks) + ' ⚡' : '';
+    status.hidden = !mine;
+    if (preview) { note.textContent = 'Aici copiii văd recordul clasei, fără nume. Rezultatele tuturor sunt în panou.'; return; }
+    var offline = 'Recordul clasei apare când ești conectat la internet.';
+    if (!Cloud.enabled) { note.textContent = offline; return; }
+    note.textContent = 'Se încarcă recordul clasei…';
+    // întâi ajunge online rezultatul copilului, apoi citim recordul
+    Cloud.queue(p.name).then(function () { return Cloud.inventions.record(p.name); }).then(function (r) {
+      if (!sec.isConnected) return;
+      if (!r || r.used === null || r.used === undefined) { note.textContent = 'Încă n-a ajuns nimeni din clasă la comoară. Poți fi primul!'; return; }
+      var best = tourneyLeft(Number(r.used)), own = mine ? tourneyLeft(mine.blocks) : null;
+      note.textContent = 'Recordul clasei: rămân ' + best + ' ⚡.' + (own !== null && own >= best ? ' Ai egalat recordul! 🎉' : ' Poți mai bine?');
+    }, function () { if (sec.isConnected) note.textContent = offline; });
+  }
+
+  // panoul profesorului: rezultatele turneului, cu nume
+  function renderTourney(names) {
+    var box = $('t-tourney');
+    var list = names.filter(function (n) { return teacherData[n].progress[TOURNEY_ID]; }).map(function (n) {
+      var r = teacherData[n].progress[TOURNEY_ID];
+      return { name: n, left: tourneyLeft(r.blocks), stars: r.stars };
+    }).sort(function (a, b) { return b.left - a.left || a.name.localeCompare(b.name, 'ro'); });
+    box.innerHTML = list.length ? '' : '<p class="fair-note">Încă n-a terminat niciun copil turneul.</p>';
+    list.forEach(function (x) {
+      var row = document.createElement('span');
+      row.className = 'tourney-row';
+      row.textContent = x.name + ' · ' + x.left + ' ⚡';
+      if (x.stars === 3) row.classList.add('top');
+      box.appendChild(row);
+    });
+  }
+
   // ================= Misiunea 6 · Inventatorul =================
   // Atelierele (nivelele 51–60): copilul își desenează harta, o testează scriind programul,
   // iar invenția de la atelierul 10 merge la profesor și, aprobată, la târgul clasei.
@@ -3046,7 +3251,9 @@
   // doar în previzualizare: profesorul vede o soluție scurtă (cu cele mai puține blocuri)
   $('btn-solution').addEventListener('click', function () {
     stopRun();
+    if (game.level.pack) setPack(game.level.pack.best.slice());
     game.editor.setProgram(Engine.fromCompact(game.level.solution));
+    if (game.level.best) { setGuide('Cel mai bun plan: rămân ' + game.level.best + ' ⚡ (3 stele). Apasă „Pornește” ca să-l vezi.', 'good'); return; }
     setGuide('O soluție cu ' + game.level.optimal + ' blocuri (3 stele). Apasă „Pornește” ca s-o vezi.', 'good');
   });
 
@@ -4375,6 +4582,7 @@
     var multiWorld = WORLDS.filter(function (w) { return w.available; }).length > 1;
     $('kids-table').classList.toggle('single-world', !multiWorld);
     renderMissions(names);
+    renderTourney(names);
 
     var body = $('kids-body');
     body.innerHTML = '';
@@ -4505,11 +4713,11 @@
 
   $('t-export-csv').addEventListener('click', function () {
     var all = teacherData;
-    var rows = [['Copil', 'Clasa', 'Nivel atins', 'Nivele terminate', 'Stele', 'Dosare (Misiunea 4)', 'Misiuni deschise', 'Ultima activitate']];
+    var rows = [['Copil', 'Clasa', 'Nivel atins', 'Nivele terminate', 'Stele', 'Dosare (Misiunea 4)', 'Turneu: energie rămasă (Misiunea 8)', 'Misiuni deschise', 'Ultima activitate']];
     sortedNames(all).filter(function (n) { return !Cloud.enabled || inFilter(all[n]); }).forEach(function (n) {
       var p = all[n];
       var best = highestLevel(p);
-      rows.push([n, className(p.classId), best ? levelNo(best) : 0, doneCount(p), Store.totalStars(p), casesText(p),
+      rows.push([n, className(p.classId), best ? levelNo(best) : 0, doneCount(p), Store.totalStars(p), casesText(p), p.progress[80] ? tourneyLeft(p.progress[80].blocks) : '',
         p.worlds.map(function (id) { var w = worldById(id); return w ? w.number : id; }).join(' '), formatDate(p.lastSeen)]);
     });
     var csv = '﻿' + rows.map(function (r) { return r.map(csvCell).join(';'); }).join('\r\n');

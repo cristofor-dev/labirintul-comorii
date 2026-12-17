@@ -4,6 +4,12 @@
 var Engine = require('../js/engine.js');
 var Levels = require('../js/levels.js');
 var Workshop = require('../js/workshop.js');
+var Solver = require('./solve-energy.js');
+
+// Misiunea 8: soluția se verifică împreună cu rucsacul ei
+Levels.LEVELS.forEach(function (level) {
+  if (level.pack) level.maps = level.maps.map(function (m) { return Object.assign({}, m, { pack: level.pack.best }); });
+});
 
 var failures = 0;
 var NPC_CHARS = 'NWGYZJ456'; // căsuțele cu personaje (vezi engine.js)
@@ -29,6 +35,30 @@ Levels.LEVELS.forEach(function (level) {
     if (m.variants) checkEncounters(level, program, m);
   });
   if (level.npcs) checkNpcs(level);
+});
+
+// Misiunea 8: best e chiar cel mai bun rezultat posibil, soluția îl atinge, iar planurile grăbite nu.
+var fs = require('fs'), path = require('path');
+Levels.LEVELS.filter(function (l) { return l.maps[0] && l.maps[0].energy; }).forEach(function (level) {
+  var m = level.maps[0], vs = m.variants || [undefined], program = Engine.fromCompact(level.solution);
+  function worst(f) { return Math.min.apply(null, vs.map(f)); }
+  var got = worst(function (v) { return Engine.runToEnd(program, Engine.parseGrid(m.grid, v, m), m.dir).energy; });
+  if (got !== level.best) fail(level, 'soluția lasă ' + got + ' energie, best e ' + level.best);
+  if (level.best > m.energy) fail(level, 'best e mai mare decât bateria: energia consumată ar fi negativă');
+  var results = Solver.packs(level.pack && level.pack.options, level.pack ? level.pack.max : 0).map(function (p) {
+    return { pack: p, left: worst(function (v) { var b = Solver.solve(m, p, v, level.blocks); return b ? b.energy : -1; }) };
+  });
+  var top = Math.max.apply(null, results.map(function (r) { return r.left; }));
+  if (top !== level.best) fail(level, 'cel mai bun plan lasă ' + top + ', nu ' + level.best);
+  if (level.pack) {
+    if (level.pack.best.length > level.pack.max) fail(level, 'rucsacul din soluție e prea plin');
+    if (results.filter(function (r) { return r.left >= 0; }).length < 2) fail(level, 'un singur rucsac ajunge la comoară: nu e nimic de ales');
+    if (results[0].left >= level.best) fail(level, 'rucsacul gol e la fel de bun');
+  }
+  if (level.tournament) {
+    var sql = fs.readFileSync(path.join(__dirname, '../supabase/schema.sql'), 'utf8');
+    if (sql.indexOf('r.level_id = ' + level.id + ' and r.blocks >= ' + (m.energy - level.best)) < 0) fail(level, 'pragul din tournament_record (schema.sql) nu se potrivește cu harta');
+  }
 });
 
 // Condițiile „Dacă ai …”: valide, cele din soluție sunt în meniu și mereu cel puțin una care nu ajută.

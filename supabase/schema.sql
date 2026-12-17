@@ -600,6 +600,20 @@ begin
   update public.inventions set data = d, title = d->>'title', updated_at = now() where id = p_id;
 end $$;
 
+-- ===================== Misiunea 8: Turneul strategilor =====================
+
+-- Recordul clasei la nivelul 80, fără nume. La Misiunea 8, results.blocks = energia consumată, deci minimul e cel mai bun.
+-- 20 = energia consumată de cel mai bun plan posibil; orice sub atât nu poate fi adevărat și nu se numără.
+create or replace function public.tournament_record(p_name text)
+returns jsonb language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('used', min(r.blocks), 'players', count(*))
+  from public.results r
+  join public.students s on s.name = r.name
+  join public.students me on me.name = p_name
+  where r.level_id = 80 and r.blocks >= 20
+    and (s.name = p_name or s.class_id = me.class_id)
+$$;
+
 -- ===================== Drepturi =====================
 
 revoke all on function
@@ -614,7 +628,7 @@ revoke all on function
   public.admin_add_students(text, text, text[], int),
   public.class_worlds(int, text[]), public.join_class_worlds(text[], int),
   public.invention_check(jsonb), public.bug_check(jsonb), public.invention_save(text, int, jsonb), public.invention_fair(text),
-  public.invention_solve(text, int), public.invention_mine(text), public.staff_inventions(text, text),
+  public.invention_solve(text, int), public.invention_mine(text), public.staff_inventions(text, text), public.tournament_record(text),
   public.staff_invention_status(text, text, int, text), public.staff_invention_edit(text, text, int, text, text, text, text[])
 from public, anon, authenticated;
 
@@ -627,6 +641,6 @@ grant execute on function
   public.admin_set_class_teachers(text, text, int, int[]), public.admin_set_student_class(text, text, text[], int),
   public.admin_add_students(text, text, text[], int),
   public.invention_save(text, int, jsonb), public.invention_fair(text), public.invention_solve(text, int),
-  public.invention_mine(text), public.staff_inventions(text, text),
+  public.invention_mine(text), public.staff_inventions(text, text), public.tournament_record(text),
   public.staff_invention_status(text, text, int, text), public.staff_invention_edit(text, text, int, text, text, text, text[])
 to anon, authenticated;

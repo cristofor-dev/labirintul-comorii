@@ -160,6 +160,8 @@
     },
     fair: function (name) { return enabled ? rpc('invention_fair', { p_name: name }) : offline(); },
     solve: function (name, id) { return enabled ? rpc('invention_solve', { p_name: name, p_id: id }) : offline(); },
+    // Misiunea 8: { used: energia consumată de cel mai bun plan din clasă, players }
+    record: function (name) { return enabled ? rpc('tournament_record', { p_name: name }) : offline(); },
     mine: function (name) { return enabled ? rpc('invention_mine', { p_name: name }) : offline(); }
   };
 

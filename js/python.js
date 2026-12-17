@@ -145,6 +145,8 @@
       var found = {};
       letters.split('').forEach(function (ch) { if (Engine.ITEMS[ch]) found[ch] = Engine.ITEMS[ch]; });
       var bag = used.if || used.ifElse || Object.keys(found).length > 0 || /[XHYZJ%d1-6*=]/.test((ctx.grid || []).join(''));
+      if (ctx.pack) bag = true; // Misiunea 8: rucsacul pregătit înainte de start
+      if (ctx.map.energy) add(out, 0, [C('Energia o socotește jocul; codul de mai jos arată doar pașii.')]);
       if (bag) bagDefs(out, ctx.grid, found, ctx);
       if (used.talk) actionDef(out, 'vorbeste', bag ? 'paznicul te lasă să treci (dacă ai insigna)' : 'paznicul de alături se dă la o parte');
       if (used.fix) actionDef(out, 'repara', bag ? 'cu ciocanul, podul rupt de alături devine drum' : 'podul rupt de alături devine drum');
@@ -159,7 +161,9 @@
   }
 
   function bagDefs(out, grid, found, ctx) {
-    add(out, 0, [T('rucsac = []')]);
+    var packed = [T('rucsac = [')];
+    (ctx.pack || []).forEach(function (it, i) { if (i) packed.push(T(', ')); packed.push(S(Engine.ITEM_INFO[it].py)); });
+    add(out, 0, packed.concat([T(']')]));
     // Misiunea 7: literele de pe hartă ('*'), cele de sub „?” (litere mici) și porțile cu parolă ('=')
     var spots = [];
     grid.forEach(function (row, r) {
